@@ -13,7 +13,13 @@ import {
   IconThinkOutline14,
 } from '../base/icons.js'
 import { IconPlusCircleOutline24, IconArrowUp24, IconCameraOutline24, IconImageOutline24, IconFileOutline24, IconKeyboardOutline24 } from '../base/iconsExtra.js'
-import { setModel, setSearch, setThinking, useSettings, getWallpaperTextColor } from '../../services/settings.js'
+import { setModel, setSearch, setThinkingLevel, useSettings, getWallpaperTextColor } from '../../services/settings.js'
+import {
+  availableLevels,
+  LEVEL_META,
+  thinkingUnsupported,
+  type ThinkingLevel,
+} from '../../services/api/thinking.js'
 import { estimateTokens } from '../../services/api/modelLimits.js'
 import { hitRate, useUsage } from '../../services/chat/usage.js'
 import { refreshModels, useModelList } from '../../services/api/models.js'
@@ -70,6 +76,25 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     (state) => sessionId !== null && Object.hasOwn(state.streaming, sessionId)
   )
   const thinking = useSettings((state) => state.thinking)
+  const thinkingLevel = useSettings((state) => state.thinkingLevel)
+  const currentModelId = useSettings((state) => state.model)
+  const apiOriginNow = useSettings((state) => state.apiOrigin)
+  // 档位菜单开合；换模型时能力表可能变，所以按 origin+model 重新判断
+  const [thinkMenuOpen, setThinkMenuOpen] = useState(false)
+  const thinkWrapRef = useRef<HTMLDivElement>(null)
+  const thinkUnsupported = thinkingUnsupported(apiOriginNow, currentModelId)
+  useEffect(() => {
+    if (!thinkMenuOpen) {
+      return
+    }
+    const onDown = (event: MouseEvent) => {
+      if (!thinkWrapRef.current?.contains(event.target as Node)) {
+        setThinkMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [thinkMenuOpen])
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
@@ -237,19 +262,70 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const renderInputTools = (): ReactNode[] => {
     const toolMap: Record<InputToolKey, ReactNode> = {
       think: (
-        <Tooltip key="think" content={t('deactivatedThinkTooltip')}>
-          <button
-            type="button"
-            className={clsx(styles.toggle, thinking && styles.selected)}
-            data-fs-area="input-toggle-think"
-            aria-label={t('thinkingSwitch')}
-            aria-pressed={thinking}
-            onClick={() => setThinking(!thinking)}
+        <div key="think" className={styles.thinkWrap} ref={thinkWrapRef}>
+          <Tooltip
+            content={
+              thinkUnsupported ? t('thinkingUnsupportedTooltip') : t('deactivatedThinkTooltip')
+            }
           >
-            <IconThinkOutline14 />
-            <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
-          </button>
-        </Tooltip>
+            <button
+              type="button"
+              className={clsx(
+                styles.toggle,
+                thinking && styles.selected,
+                thinkUnsupported && styles.toggleDisabled
+              )}
+              data-fs-area="input-toggle-think"
+              aria-label={t('thinkingSwitch')}
+              aria-pressed={thinking}
+              aria-expanded={thinkMenuOpen}
+              disabled={thinkUnsupported}
+              onClick={() => {
+                if (thinkUnsupported) {
+                  return
+                }
+                setThinkMenuOpen((open) => !open)
+              }}
+            >
+              <IconThinkOutline14 />
+              {/* 按钮本体与文案不变，只用小圆点的颜色区分当前档位；关闭时不出点 */}
+              <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
+              {thinking ? (
+                <span
+                  className={styles.levelDot}
+                  style={{ backgroundColor: LEVEL_META[thinkingLevel].color }}
+                  aria-hidden
+                />
+              ) : null}
+            </button>
+          </Tooltip>
+          {thinkMenuOpen && !thinkUnsupported ? (
+            <div className={styles.levelMenu} data-fs-area="thinking-level-menu">
+              {availableLevels(apiOriginNow, currentModelId).map((level) => {
+                const meta = LEVEL_META[level]
+                const active = level === thinkingLevel
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    className={clsx(styles.levelItem, active && styles.levelItemActive)}
+                    onClick={() => {
+                      setThinkingLevel(level)
+                      setThinkMenuOpen(false)
+                    }}
+                  >
+                    <span
+                      className={styles.levelSwatch}
+                      style={{ backgroundColor: meta.color }}
+                    />
+                    <span>{meta.label}</span>
+                    {active ? <span className={styles.levelCheck}>✓</span> : null}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+        </div>
       ),
       search: (
         <Tooltip key="search" content={t('deactivatedSearchTooltip')}>

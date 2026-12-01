@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { TtsVoice } from './api/speech.js'
 import type { ChatModel } from './api/types.js'
+import type { ThinkingLevel } from './api/thinking.js'
 import { normalizeLocation, type UserLocation } from './location.js'
 
 export type Locale = 'zh-CN' | 'en-US'
@@ -30,6 +31,8 @@ type Settings = {
   location: UserLocation | null
   ttsVoice: TtsVoice
   thinking: boolean
+  /** 思考档位：off / low / medium / high / max；thinking 为 true 时的优先取值 */
+  thinkingLevel: ThinkingLevel
   search: boolean
   siderCollapsed: boolean
   /** 请求上下文保留的最近对话轮数；0 = 不限制（全量历史） */
@@ -86,6 +89,7 @@ const KEYS = {
   themePreference: 'chat-demo:theme-preference',
   ttsVoice: 'chat-demo:tts-voice',
   thinking: 'chat-demo:thinking',
+  thinkingLevel: 'chat-demo:thinking-level',
   search: 'chat-demo:search',
   siderCollapsed: 'chat-demo:sider-collapsed',
   contextKeepRounds: 'chat-demo:context-keep-rounds',
@@ -189,6 +193,12 @@ export const useSettings = create<Settings>(() => ({
   themePreference: initialThemePreference(),
   ttsVoice: initialTtsVoice(),
   thinking: read(KEYS.thinking) === 'true',
+  thinkingLevel: (() => {
+    const saved = read(KEYS.thinkingLevel)
+    return saved === 'off' || saved === 'medium' || saved === 'high' || saved === 'max'
+      ? saved
+      : 'low'
+  })(),
   search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
   contextKeepRounds: initialContextKeepRounds(),
@@ -276,6 +286,14 @@ export const setApiKey = (apiKey: string | null) => {
 export const setThinking = (thinking: boolean) => {
   write(KEYS.thinking, String(thinking))
   useSettings.setState({ thinking })
+}
+
+/** 设置思考档位：选 off 同时关掉开关，选其他档位同时打开开关 */
+export const setThinkingLevel = (level: ThinkingLevel) => {
+  write(KEYS.thinkingLevel, level)
+  const thinking = level !== 'off'
+  write(KEYS.thinking, String(thinking))
+  useSettings.setState({ thinkingLevel: level, thinking })
 }
 
 export const setSearch = (search: boolean) => {

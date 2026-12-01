@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { isDeepSeekSearchConfigured } from '../../services/search/index.js'
 import { refreshModels } from '../../services/api/models.js'
+import { probeThinkingSupport } from '../../services/api/thinking.js'
 import {
   DEFAULT_API_ORIGIN,
   setAllowChatThemeTools,
@@ -39,12 +40,44 @@ export const ProviderSettings = () => {
 
   const [originDraft, setOriginDraft] = useState(apiOrigin)
   const [searchKeyDraft, setSearchKeyDraft] = useState(searchApiKey ?? '')
+  const [probing, setProbing] = useState(false)
+  const [probeTip, setProbeTip] = useState<string | null>(null)
+
+  /**
+   * 保存地址后自动探一次：
+   * 先 GET /v1/models 验证地址与 Key（零 token），通了再拿前几个模型试思考写法。
+   * 用 ref 去重，避免 onBlur 与回车各触发一次、连打两遍请求。
+   */
+  const lastProbedRef = useRef('')
+  const runProbe = async (origin: string, key: string | null, format: ApiFormat) => {
+    const fingerprint = `${origin}::${key ?? ''}::${format}`
+    if (lastProbedRef.current === fingerprint) {
+      return
+    }
+    lastProbedRef.current = fingerprint
+    const modelIds = (await refreshModels(key, true, origin).catch(() => [])).map((item) => item.id)
+    if (!key || modelIds.length === 0) {
+      setProbeTip(t('settingsProbeNoKey'))
+      return
+    }
+    setProbing(true)
+    setProbeTip(null)
+    try {
+      const outcome = await probeThinkingSupport(origin, key, modelIds, format)
+      setProbeTip(
+        outcome.modelsOk ? t('settingsProbeSummary', { count: outcome.modelCount }) : outcome.message
+      )
+    } finally {
+      setProbing(false)
+    }
+  }
 
   const commitOrigin = () => {
     setApiOrigin(originDraft)
     const nextOrigin = useSettings.getState().apiOrigin
     setOriginDraft(nextOrigin)
     void refreshModels(undefined, true, nextOrigin)
+    void runProbe(nextOrigin, useSettings.getState().apiKey, useSettings.getState().apiFormat)
   }
 
   return (
@@ -85,6 +118,11 @@ export const ProviderSettings = () => {
               </>
             ) : null}
           </div>
+          {probeTip || probing ? (
+            <div className={styles.probeTip} data-fs-area="settings-probe-tip">
+              {probing ? t('settingsProbeRunning') : probeTip}
+            </div>
+          ) : null}
         </div>
       </div>
 

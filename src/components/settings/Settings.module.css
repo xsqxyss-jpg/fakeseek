@@ -278,6 +278,14 @@
   background-color: var(--dsw-alias-border-l2);
 }
 
+/* 接口探测结果：一行小字，成功/失败都用中性色，避免抢主内容 */
+.probeTip {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.9));
+}
+
 .confirm {
   flex-shrink: 0;
   padding: 0;

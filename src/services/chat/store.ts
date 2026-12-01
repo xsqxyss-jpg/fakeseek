@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { createId } from '../../utils/id.js'
 import { ApiError, streamMessage } from '../api/client.js'
 import { getApiOrigin, streamOpenAIChat } from '../api/provider.js'
+import { currentThinkingFields } from '../api/thinking.js'
 import {
   dropContextSummary,
   ensureContextSummary,
@@ -1320,6 +1321,15 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
 
         if (apiFormat === 'anthropic') {
           // ① 已移除 safety_check 与 DeepSeek 扩展 tools，回归裸调，解除单条 32K 限制
+          // 思考档位：按探测结果翻译成该接口认识的写法；不支持档位时退回 disabled
+          const level = initial.thinking ? useSettings.getState().thinkingLevel : 'off'
+          const thinkingBody = currentThinkingFields(level, model) as {
+            thinking?: { type: 'enabled' | 'disabled'; budget_tokens?: number }
+            reasoning_effort?: string
+            enable_thinking?: boolean
+          }
+          const anthropicThinking =
+            thinkingBody.thinking ?? { type: initial.thinking ? 'enabled' : 'disabled' }
           const events = streamMessage(
             useSettings.getState().apiKey ?? '',
             {
@@ -1327,7 +1337,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               max_tokens: maxTokens,
               system: systemPrompt,
               messages,
-              thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
+              thinking: anthropicThinking,
               ...(titleRequests.has(controller) && !isWorkshop ? { title: { enabled: true } } : {}),
             },
             controller.signal
@@ -1398,9 +1408,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                 max_tokens: maxTokens,
                 messages: openAIMessages,
                 ...(clientTools.length > 0 ? { tools: clientTools, tool_choice: 'auto' } : {}),
-                ...(initial.thinking && origin.includes('deepseek')
-                  ? { thinking: { type: 'enabled' } }
-                  : {}),
+                // 思考档位按探测结果翻译；不再写死「只有 deepseek 才带思考字段」，
+                // 否则第三方接口关不掉思考，模型会自己默认开。
+                ...(currentThinkingFields(
+                  initial.thinking ? useSettings.getState().thinkingLevel : 'off',
+                  model
+                ) as Record<string, unknown>),
               },
               controller.signal
             )

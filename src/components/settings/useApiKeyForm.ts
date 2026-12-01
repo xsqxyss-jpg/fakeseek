@@ -3,6 +3,8 @@ import { ApiError, verifyApiKey } from '../../services/api/client.js'
 import { refreshModels } from '../../services/api/models.js'
 import { classifyApiError } from '../../services/api/errors.js'
 import { setApiKey } from '../../services/settings.js'
+import { useSettings } from '../../services/settings.js'
+import { probeThinkingSupport } from '../../services/api/thinking.js'
 import { useTranslate } from '../../i18n/index.js'
 
 /** 输入 API Key 后先用 GET /models 校验，通过才保存 */
@@ -38,7 +40,13 @@ export const useApiKeyForm = (onSaved?: () => void) => {
     try {
       await verifyApiKey(apiKey)
       setApiKey(apiKey)
-      void refreshModels(apiKey, true)
+      const list = await refreshModels(apiKey, true).catch(() => [])
+      // 密钥到位后顺手探一次思考档位，这样地址先填、密钥后填的场景也能自动适配
+      const state = useSettings.getState()
+      const ids = list.map((item) => item.id)
+      if (ids.length > 0) {
+        void probeThinkingSupport(state.apiOrigin, apiKey, ids, state.apiFormat).catch(() => undefined)
+      }
       setValue('')
       onSaved?.()
     } catch (e) {

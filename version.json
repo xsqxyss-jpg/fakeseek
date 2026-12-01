@@ -1,8 +1,8 @@
 {
-  "version": "1.0.32",
-  "versionCode": 33,
-  "url": "https://gcore.jsdelivr.net/gh/xsqxyss-jpg/fakeseek@main/fakeseek-v1.0.32-final.apk",
-  "notes": "去掉 32K 限制，支持任意 OpenAI 兼容接口，地址/Key/模型随时改\n联网搜索只认 DeepSeek 搜索 Key，配了才生效，不误发请求\n换肤工坊：字体、面板、按钮、图标、头像、气泡全可改，布局能调，皮肤可保存回滚\nMarkdown 支持 HTML、沙盒 UI 卡片、持久化模板、酒馆式正则\n底部头像点一下切换账号，新建账号数据完全隔离\n更多面板压成单行，模型列表自动刷新\n完整更新清单见 GitHub Release 页",
+  "version": "1.0.33",
+  "versionCode": 34,
+  "url": "https://gcore.jsdelivr.net/gh/xsqxyss-jpg/fakeseek@main/fakeseek-v1.0.33-final.apk",
+  "notes": "深度思考改成五档：关闭/低/中/高/最高，按钮位置不变，点开弹列表，每个档位带自己的颜色，关闭是灰色\n档位按模型自动适配，换模型立刻生效，不用重进设置\n填完接口地址保存时自动探测：先验连通性和密钥，再把模型列表和思考档位一起拉下来\n探测失败就自动换写法，三种都不认就置灰按钮，不会让聊天请求直接报错\n探测只用一条极短请求，尽量少花额度\n项目主页：github.com/xsqxyss-jpg/fakeseek（顺手点个 Star？谢啦）",
   "publishedAt": "2026-12-01",
   "repoUrl": "https://github.com/xsqxyss-jpg/fakeseek"
 }
