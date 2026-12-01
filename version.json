@@ -1,8 +1,8 @@
 {
-  "version": "1.0.33",
-  "versionCode": 34,
-  "url": "https://gcore.jsdelivr.net/gh/xsqxyss-jpg/fakeseek@main/fakeseek-v1.0.33-final.apk",
-  "notes": "深度思考不再预设档位：接口返回什么档位就原样显示、原样发回去，英文中文都不翻译\n接口不返回档位的模型，思考按钮直接置灰，请求里也不带任何思考字段\n每出现一个新档位自动分配一个颜色，关闭固定灰色\n填完接口地址或保存密钥时自动探一次，只发一条 /v1/models，零 token\n模型列表和档位一起热加载，换模型立刻生效\n项目主页：github.com/xsqxyss-jpg/fakeseek（顺手点个 Star？谢啦）",
+  "version": "1.0.34",
+  "versionCode": 35,
+  "url": "https://gcore.jsdelivr.net/gh/xsqxyss-jpg/fakeseek@main/fakeseek-v1.0.34-final.apk",
+  "notes": "深度思考修好了：菜单被输入框裁掉的问题解决，现在能看到完整列表\n「关闭」永远在列表第一项，随时能切回来\nDeepSeek 官方接口直接给 关闭/low/high/max，第三方接口返回什么就列什么\n换模型自动切档位，旧档位失效会自己回落成关闭，不会再卡死\n不返回档位的模型，按钮置灰、发请求也不带思考参数\n项目主页：github.com/xsqxyss-jpg/fakeseek（顺手点个 Star？谢啦）",
   "publishedAt": "2026-12-01",
   "repoUrl": "https://github.com/xsqxyss-jpg/fakeseek"
 }

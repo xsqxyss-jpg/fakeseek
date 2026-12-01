@@ -45,7 +45,7 @@ export const useApiKeyForm = (onSaved?: () => void) => {
       const state = useSettings.getState()
       const ids = list.map((item) => item.id)
       if (ids.length > 0) {
-        void probeThinkingSupport(state.apiOrigin, apiKey, ids, state.apiFormat).catch(() => undefined)
+        void probeThinkingSupport(state.apiOrigin, apiKey, ids).catch(() => undefined)
       }
       setValue('')
       onSaved?.()

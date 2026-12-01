@@ -31,6 +31,8 @@ import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider, useMobileSider } from '../components/sider/mobileSiderState.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
 import { initThemeStudio } from '../features/theme/apply.js'
+import { refreshModels } from '../services/api/models.js'
+import { hasProbesForOrigin } from '../services/api/thinking.js'
 import styles from './App.module.css'
 
 export const App = () => {
@@ -220,6 +222,10 @@ export const App = () => {
   useEffect(() => {
     initThemeStudio()
     void initChat()
+    const { apiKey: key, apiOrigin: origin } = useSettings.getState()
+    if (key && !hasProbesForOrigin(origin)) {
+      void refreshModels(key, true, origin)
+    }
     // 官方 App 风格：首屏不弹设置，未配 Key 由欢迎页引导卡提示；发送时仍会兜底弹出。
   }, [])
 

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { setModel, useSettings } from '../settings.js'
 import { fetchModelsPayload, getApiOrigin } from './provider.js'
+import { absorbThinkingFromModels } from './thinking.js'
 
 
 /**
@@ -80,6 +81,7 @@ export const fetchModels = async (
     }
   }
   const payload = await fetchModelsPayload(apiKey, origin)
+  absorbThinkingFromModels(origin, payload)
   const data =
     typeof payload === 'object' && payload !== null && Array.isArray((payload as { data?: unknown }).data)
       ? ((payload as { data: unknown[] }).data as unknown[])

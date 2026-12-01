@@ -186,6 +186,7 @@ export type CreateMessageRequest = {
   system: string
   messages: MessageParam[]
   thinking?: { type: 'enabled' | 'disabled' }
+  output_config?: { effort: string }
   tools?: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
   safety_check?: { level: 'high' }
   title?: { enabled: boolean }
@@ -233,8 +234,9 @@ export type OpenAIChatRequest = {
   stream_options?: { include_usage: boolean }
   tools?: OpenAIToolDefinition[]
   tool_choice?: 'auto' | 'none'
-  /** 部分 OpenAI 兼容端点（如 DeepSeek）支持关闭/开启思考 */
+  /** 部分 OpenAI 兼容端点（如 DeepSeek）支持关闭/开启思考与思考深度 */
   thinking?: { type: 'enabled' | 'disabled' }
+  reasoning_effort?: string
 }
 
 // ---------- 响应：流式事件 ----------

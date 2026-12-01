@@ -179,6 +179,12 @@ export const normalizeApiOrigin = (raw: string | null | undefined): string => {
   return trimmed.replace(/\/v1$/i, '')
 }
 
+const initialThinkingLevel = (): string => {
+  const savedThinking = read(KEYS.thinking) === 'true'
+  const savedLevel = read(KEYS.thinkingLevel) ?? '__off__'
+  return savedThinking && savedLevel ? savedLevel : '__off__'
+}
+
 export const useSettings = create<Settings>(() => ({
   apiOrigin: normalizeApiOrigin(read(KEYS.apiOrigin)),
   apiFormat: read(KEYS.apiFormat) === 'anthropic' ? 'anthropic' : 'openai',
@@ -191,8 +197,8 @@ export const useSettings = create<Settings>(() => ({
   location: initialLocation(),
   themePreference: initialThemePreference(),
   ttsVoice: initialTtsVoice(),
-  thinking: read(KEYS.thinking) === 'true',
-  thinkingLevel: read(KEYS.thinkingLevel) ?? '__off__',
+  thinking: initialThinkingLevel() !== '__off__',
+  thinkingLevel: initialThinkingLevel(),
   search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
   contextKeepRounds: initialContextKeepRounds(),
@@ -278,16 +284,21 @@ export const setApiKey = (apiKey: string | null) => {
 }
 
 export const setThinking = (thinking: boolean) => {
-  write(KEYS.thinking, String(thinking))
-  useSettings.setState({ thinking })
+  if (!thinking) {
+    setThinkingLevel('__off__')
+    return
+  }
+  write(KEYS.thinking, 'true')
+  useSettings.setState({ thinking: true })
 }
 
 /** 设置思考档位：原样存接口给的值；选关闭同时关掉开关，选其他档位同时打开开关 */
 export const setThinkingLevel = (level: string) => {
-  write(KEYS.thinkingLevel, level)
-  const thinking = level !== '__off__'
+  const normalized = level || '__off__'
+  write(KEYS.thinkingLevel, normalized)
+  const thinking = normalized !== '__off__'
   write(KEYS.thinking, String(thinking))
-  useSettings.setState({ thinkingLevel: level, thinking })
+  useSettings.setState({ thinkingLevel: normalized, thinking })
 }
 
 export const setSearch = (search: boolean) => {

@@ -1,5 +1,6 @@
 import clsx from 'clsx'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useThemeStudio } from '../../features/theme/apply.js'
 import {
   resolveThemeLayout,
@@ -15,12 +16,12 @@ import {
 import { IconPlusCircleOutline24, IconArrowUp24, IconCameraOutline24, IconImageOutline24, IconFileOutline24, IconKeyboardOutline24 } from '../base/iconsExtra.js'
 import { setModel, setSearch, setThinkingLevel, useSettings, getWallpaperTextColor } from '../../services/settings.js'
 import {
-  availableLevels,
   levelColor,
   levelLabel,
   levelList,
-  resolveThinking,
-  thinkingUnsupported,
+  resolveEffectiveLevel,
+  THINKING_OFF,
+  useThinkingProbe,
 } from '../../services/api/thinking.js'
 import { estimateTokens } from '../../services/api/modelLimits.js'
 import { hitRate, useUsage } from '../../services/chat/usage.js'
@@ -39,6 +40,7 @@ import {
   useDrafts,
 } from '../../services/chat/drafts.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
+import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
 import { Tooltip } from '../base/Tooltip.js'
 import { ensureApiKey } from '../settings/settingsDialogState.js'
 import { DragMask, useFileDrop } from './DragMask.js'
@@ -81,22 +83,49 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const thinkingLevel = useSettings((state) => state.thinkingLevel)
   const currentModelId = useSettings((state) => state.model)
   const apiOriginNow = useSettings((state) => state.apiOrigin)
-  // 档位菜单开合；换模型时能力表可能变，所以按 origin+model 重新判断
+  // 档位菜单开合；订阅当前 origin+model 探针实现热加载，失效档位立刻回落关闭
   const [thinkMenuOpen, setThinkMenuOpen] = useState(false)
-  const thinkWrapRef = useRef<HTMLDivElement>(null)
-  const thinkUnsupported = thinkingUnsupported(apiOriginNow, currentModelId)
+  const thinkProbe = useThinkingProbe(apiOriginNow, currentModelId)
+  const thinkUnsupported = thinkProbe.source === 'none'
+  const thinkLevels = levelList(thinkProbe)
+  const effectiveThinkingLevel = resolveEffectiveLevel(
+    apiOriginNow,
+    currentModelId,
+    thinkingLevel,
+    thinking
+  )
+  const activeThinking = effectiveThinkingLevel !== THINKING_OFF
+  const {
+    anchorRef: thinkAnchorRef,
+    floatingRef: thinkMenuRef,
+    position: thinkMenuPosition,
+  } = useAnchoredPosition<HTMLButtonElement, HTMLDivElement>(thinkMenuOpen && !thinkUnsupported, {
+    side: 'top',
+    align: 'start',
+    offset: 8,
+    measureKey: thinkLevels.join('|'),
+  })
+  useDismiss(
+    thinkMenuOpen && !thinkUnsupported,
+    [thinkAnchorRef, thinkMenuRef],
+    () => setThinkMenuOpen(false),
+    { captureEscape: true }
+  )
   useEffect(() => {
-    if (!thinkMenuOpen) {
-      return
+    if (thinkUnsupported && thinkMenuOpen) {
+      setThinkMenuOpen(false)
     }
-    const onDown = (event: MouseEvent) => {
-      if (!thinkWrapRef.current?.contains(event.target as Node)) {
-        setThinkMenuOpen(false)
-      }
+    if (thinkingLevel !== effectiveThinkingLevel || thinking !== activeThinking) {
+      setThinkingLevel(effectiveThinkingLevel)
     }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [thinkMenuOpen])
+  }, [
+    thinkUnsupported,
+    thinkMenuOpen,
+    thinkingLevel,
+    effectiveThinkingLevel,
+    thinking,
+    activeThinking,
+  ])
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
@@ -264,23 +293,24 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const renderInputTools = (): ReactNode[] => {
     const toolMap: Record<InputToolKey, ReactNode> = {
       think: (
-        <div key="think" className={styles.thinkWrap} ref={thinkWrapRef}>
+        <div key="think" className={styles.thinkWrap}>
           <Tooltip
             content={
               thinkUnsupported ? t('thinkingUnsupportedTooltip') : t('deactivatedThinkTooltip')
             }
           >
             <button
+              ref={thinkAnchorRef}
               type="button"
               className={clsx(
                 styles.toggle,
-                thinking && styles.selected,
+                activeThinking && styles.selected,
                 thinkUnsupported && styles.toggleDisabled
               )}
               data-fs-area="input-toggle-think"
               aria-label={t('thinkingSwitch')}
-              aria-pressed={thinking}
-              aria-expanded={thinkMenuOpen}
+              aria-pressed={activeThinking}
+              aria-expanded={thinkMenuOpen && !thinkUnsupported}
               disabled={thinkUnsupported}
               onClick={() => {
                 if (thinkUnsupported) {
@@ -292,47 +322,51 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               <IconThinkOutline14 />
               {/* 按钮本体与文案不变，只用小圆点的颜色区分当前档位；关闭时不出点 */}
               <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
-              {thinking && thinkingLevel !== '__off__' ? (
+              {activeThinking ? (
                 <span
                   className={styles.levelDot}
                   style={{
-                    backgroundColor: levelColor(
-                      thinkingLevel,
-                      resolveThinking(apiOriginNow, currentModelId)
-                    ),
+                    backgroundColor: levelColor(effectiveThinkingLevel, thinkProbe),
                   }}
                   aria-hidden
                 />
               ) : null}
             </button>
           </Tooltip>
-          {thinkMenuOpen && !thinkUnsupported ? (
-            <div className={styles.levelMenu} data-fs-area="thinking-level-menu">
-              {availableLevels(apiOriginNow, currentModelId).map((level) => {
-                const probe = resolveThinking(apiOriginNow, currentModelId)
-                const active = level === thinkingLevel
-                return (
-                  <button
-                    key={level}
-                    type="button"
-                    className={clsx(styles.levelItem, active && styles.levelItemActive)}
-                    onClick={() => {
-                      setThinkingLevel(level)
-                      setThinkMenuOpen(false)
-                    }}
-                  >
-                    <span
-                      className={styles.levelSwatch}
-                      style={{ backgroundColor: levelColor(level, probe) }}
-                    />
-                    {/* 档位文字原样显示，不做中文映射 */}
-                    <span>{levelLabel(level)}</span>
-                    {active ? <span className={styles.levelCheck}>✓</span> : null}
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
+          {thinkMenuOpen && !thinkUnsupported
+            ? createPortal(
+                <div
+                  ref={thinkMenuRef}
+                  className={styles.levelMenu}
+                  data-fs-area="thinking-level-menu"
+                  style={thinkMenuPosition ?? { top: 0, left: 0, visibility: 'hidden' }}
+                >
+                  {thinkLevels.map((level) => {
+                    const active = level === effectiveThinkingLevel
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        className={clsx(styles.levelItem, active && styles.levelItemActive)}
+                        onClick={() => {
+                          setThinkingLevel(level)
+                          setThinkMenuOpen(false)
+                        }}
+                      >
+                        <span
+                          className={styles.levelSwatch}
+                          style={{ backgroundColor: levelColor(level, thinkProbe) }}
+                        />
+                        {/* 档位文字原样显示，不做中文映射 */}
+                        <span>{levelLabel(level)}</span>
+                        {active ? <span className={styles.levelCheck}>✓</span> : null}
+                      </button>
+                    )
+                  })}
+                </div>,
+                document.body
+              )
+            : null}
         </div>
       ),
       search: (
@@ -617,7 +651,9 @@ const AttachPanel = ({
   const t = useTranslate()
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        onClose()
+      }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

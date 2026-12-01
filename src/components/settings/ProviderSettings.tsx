@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { isDeepSeekSearchConfigured } from '../../services/search/index.js'
 import { refreshModels } from '../../services/api/models.js'
@@ -49,37 +49,49 @@ export const ProviderSettings = () => {
    * 用 ref 去重，避免 onBlur 与回车各触发一次、连打两遍请求。
    */
   const lastProbedRef = useRef('')
-  const runProbe = async (origin: string, key: string | null, format: ApiFormat) => {
-    const fingerprint = `${origin}::${key ?? ''}::${format}`
-    if (lastProbedRef.current === fingerprint) {
-      return
+  const runProbe = useCallback(
+    async (origin: string, key: string | null, format: ApiFormat) => {
+      const fingerprint = `${origin}::${key ?? ''}::${format}`
+      if (lastProbedRef.current === fingerprint) {
+        return
+      }
+      lastProbedRef.current = fingerprint
+      if (!key?.trim()) {
+        setProbeTip(t('settingsProbeNoKey'))
+        return
+      }
+      setProbing(true)
+      setProbeTip(null)
+      try {
+        const modelIds = (await refreshModels(key, true, origin).catch(() => [])).map((item) => item.id)
+        const outcome = await probeThinkingSupport(origin, key, modelIds)
+        setProbeTip(
+          outcome.modelsOk
+            ? `${t('settingsProbeSummary', { count: outcome.modelCount })} · ${outcome.message}`
+            : outcome.message
+        )
+      } finally {
+        setProbing(false)
+      }
+    },
+    [t]
+  )
+
+  useEffect(() => {
+    if (apiKey?.trim() && probeTip === t('settingsProbeNoKey')) {
+      void runProbe(apiOrigin, apiKey, apiFormat)
     }
-    lastProbedRef.current = fingerprint
-    const modelIds = (await refreshModels(key, true, origin).catch(() => [])).map((item) => item.id)
-    if (!key || modelIds.length === 0) {
-      setProbeTip(t('settingsProbeNoKey'))
-      return
-    }
-    setProbing(true)
-    setProbeTip(null)
-    try {
-      const outcome = await probeThinkingSupport(origin, key, modelIds)
-      setProbeTip(
-        outcome.modelsOk
-          ? `${t('settingsProbeSummary', { count: outcome.modelCount })} · ${outcome.message}`
-          : outcome.message
-      )
-    } finally {
-      setProbing(false)
-    }
-  }
+  }, [apiKey, apiOrigin, apiFormat, probeTip, runProbe, t])
 
   const commitOrigin = () => {
     setApiOrigin(originDraft)
     const nextOrigin = useSettings.getState().apiOrigin
     setOriginDraft(nextOrigin)
-    void refreshModels(undefined, true, nextOrigin)
-    void runProbe(nextOrigin, useSettings.getState().apiKey, useSettings.getState().apiFormat)
+    const key = useSettings.getState().apiKey
+    if (!key) {
+      void refreshModels(undefined, true, nextOrigin)
+    }
+    void runProbe(nextOrigin, key, useSettings.getState().apiFormat)
   }
 
   return (

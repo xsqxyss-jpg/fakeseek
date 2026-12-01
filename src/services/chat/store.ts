@@ -2,7 +2,12 @@ import { create } from 'zustand'
 import { createId } from '../../utils/id.js'
 import { ApiError, streamMessage } from '../api/client.js'
 import { getApiOrigin, streamOpenAIChat } from '../api/provider.js'
-import { currentThinkingFields, resolveThinking, THINKING_OFF } from '../api/thinking.js'
+import {
+  currentAnthropicThinkingFields,
+  currentThinkingFields,
+  resolveEffectiveLevel,
+  THINKING_OFF,
+} from '../api/thinking.js'
 import {
   dropContextSummary,
   ensureContextSummary,
@@ -325,15 +330,17 @@ export const bindChatPersistence = () => {
   }
 }
 
-/** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制 deepseek_web_search。 */
+/** 按当前开关创建回复：深度思考对应 thinking（按当前模型校验有效性），智能搜索控制 deepseek_web_search。 */
 const createReply = (): AssistantMessage => {
-  const { thinking, search } = useSettings.getState()
+  const { thinking, thinkingLevel, apiOrigin, search } = useSettings.getState()
+  const model = currentModel()
+  const effectiveLevel = resolveEffectiveLevel(apiOrigin, model, thinkingLevel, thinking)
   return {
     id: createId(),
     role: 'assistant',
     createdAt: Date.now(),
-    model: currentModel(),
-    thinking,
+    model,
+    thinking: effectiveLevel !== THINKING_OFF,
     search,
     prefix: true,
     status: 'pending',
@@ -1321,27 +1328,20 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
 
         if (apiFormat === 'anthropic') {
           // ① 已移除 safety_check 与 DeepSeek 扩展 tools，回归裸调，解除单条 32K 限制
-          // 思考：接口没给档位就不发思考字段；给了就把原样档位塞进 reasoning_effort（非 anthropic 端点适用）
-          const level = initial.thinking ? useSettings.getState().thinkingLevel : THINKING_OFF
-          const probe = resolveThinking(useSettings.getState().apiOrigin, model)
-          const hasLevels = probe.source !== 'none'
+          // 思考：无档位支持时不发思考字段；有档位时关闭发 disabled，选中档位发 enabled + output_config.effort
+          const settingsNow = useSettings.getState()
+          const level = initial.thinking
+            ? resolveEffectiveLevel(settingsNow.apiOrigin, model, settingsNow.thinkingLevel, true)
+            : THINKING_OFF
+          const thinkingPayload = currentAnthropicThinkingFields(level, model, settingsNow.apiOrigin)
           const events = streamMessage(
-            useSettings.getState().apiKey ?? '',
+            settingsNow.apiKey ?? '',
             {
               model,
               max_tokens: maxTokens,
               system: systemPrompt,
               messages,
-              ...(hasLevels
-                ? {
-                    thinking: {
-                      type:
-                        level === THINKING_OFF
-                          ? ('disabled' as const)
-                          : ('enabled' as const),
-                    },
-                  }
-                : {}),
+              ...thinkingPayload,
               ...(titleRequests.has(controller) && !isWorkshop ? { title: { enabled: true } } : {}),
             },
             controller.signal
