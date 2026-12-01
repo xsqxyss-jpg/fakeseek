@@ -1,58 +1,27 @@
 /**
  * 思考档位（多接口适配）
  *
- * 问题：不同 OpenAI 兼容端点表达「思考强度」的字段名各不相同，
- * 猜错就是 400；什么都不发则上游自己默认开思考，用户关不掉。
+ * 规则很直白：
+ * - 接口在 /v1/models 里回什么档位，就原样显示、原样发回去，不翻译、不预设枚举；
+ * - 接口不返回档位 → 这个模型当作没有档位，按钮置灰、请求里也不带思考字段。
  *
- * 所以这里做三件事：
- * 1) 定义统一档位（off / low / medium / high / max）；
- * 2) 按「风格」把档位翻译成该家认识的字段（探测出来的最强证据）；
- * 3) 没有探测结果时按模型名关键词推断风格 + 档位可用范围。
- *
- * 探测结果存 localStorage，换模型/换接口立刻重读，这就是热加载。
+ * 只有关闭态用一个内部哨兵值 '__off__' 表示，它不会进请求体。
  */
 
-import { normalizeApiOrigin, useSettings } from '../settings.js'
+import { normalizeApiOrigin } from '../settings.js'
 
-/** 统一档位 */
-export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high' | 'max'
+/** 关闭态哨兵；不发到接口 */
+export const THINKING_OFF = '__off__'
 
-/** 思考字段的表达风格 */
-export type ThinkingStyle =
-  /** reasoning_effort: 'low' | 'medium' | 'high'（OpenAI o 系 / gpt-5 系与多数中转） */
-  | 'effort'
-  /** thinking: { type: 'enabled' | 'disabled', budget_tokens } （Anthropic / DeepSeek anthropic） */
-  | 'thinking'
-  /** enable_thinking: boolean（Qwen / 硅基流动 / 部分国内中转） */
-  | 'enable'
-  /** 探测确认写了就 400，只能裸发 */
-  | 'none'
-
-/** 某模型探测出的能力 */
 export type ThinkingProbe = {
-  style: ThinkingStyle
-  /** 该家认的档位；off 一定在里面（除了 style==='none'） */
-  levels: ThinkingLevel[]
-  /** 探测时间戳 */
-  at: number
-  /** 探测来源：probe=实测，guess=按模型名推断 */
-  source: 'probe' | 'guess'
+  /** 接口原样给的档位值，顺序也不改 */
+  values: string[]
+  /** 档位来源：remote=从 /v1/models 读到；none=接口没给，视为不支持 */
+  source: 'remote' | 'none'
 }
 
-export const ALL_LEVELS: ThinkingLevel[] = ['off', 'low', 'medium', 'high', 'max']
+const PROBE_KEY = 'chat-demo:thinking-probe-v3'
 
-/** 档位显示名与颜色（关闭保持灰色，其余按强度递进） */
-export const LEVEL_META: Record<ThinkingLevel, { label: string; color: string }> = {
-  off: { label: '关闭', color: '#8b8f96' },
-  low: { label: '低', color: '#4a8dff' },
-  medium: { label: '中', color: '#9a62ff' },
-  high: { label: '高', color: '#ff8a3d' },
-  max: { label: '最高', color: '#ff4d5e' },
-}
-
-const PROBE_KEY = 'chat-demo:thinking-probe'
-
-/** 读全部探测结果 */
 export const readProbes = (): Record<string, ThinkingProbe> => {
   try {
     const raw = localStorage.getItem(PROBE_KEY)
@@ -76,219 +45,124 @@ const writeProbes = (all: Record<string, ThinkingProbe>) => {
   }
 }
 
-/** 探测结果的缓存键：同一个模型在不同接口上能力可能不同 */
-const probeKey = (origin: string, model: string) => `${origin}::${model}`
+const probeKey = (origin: string, model: string) => `${normalizeApiOrigin(origin)}::${model}`
 
-/** 写一条探测结果 */
-export const saveProbe = (origin: string, model: string, probe: Omit<ThinkingProbe, 'at'>) => {
+export const saveProbe = (origin: string, model: string, probe: ThinkingProbe) => {
   const all = readProbes()
-  all[probeKey(normalizeApiOrigin(origin), model)] = { ...probe, at: Date.now() }
+  all[probeKey(normalizeApiOrigin(origin), model)] = probe
   writeProbes(all)
 }
 
-/** 读某模型的能力：优先实测结果，其次按模型名推断 */
-export const resolveThinking = (origin: string, model: string): ThinkingProbe => {
-  const hit = readProbes()[probeKey(normalizeApiOrigin(origin), model)]
-  if (hit) {
-    return hit
+const NONE: ThinkingProbe = { values: [], source: 'none' }
+
+/** 读某模型的原样档位（不含关闭）；没探测过 = 不支持 */
+export const resolveThinking = (origin: string, model: string): ThinkingProbe =>
+  readProbes()[probeKey(normalizeApiOrigin(origin), model)] ?? NONE
+
+/** 档位列表：关闭打头，后面原样跟接口给的值 */
+export const levelList = (probe: ThinkingProbe): string[] => [THINKING_OFF, ...probe.values]
+
+/** 显示文字：关闭固定「关闭」，其余原样不动 */
+export const levelLabel = (value: string): string => (value === THINKING_OFF ? '关闭' : value)
+
+const OFF_COLOR = '#8b8f96'
+
+/** 关闭固定灰；其余按顺序在色环上取色，出现新档位自动分配到新颜色 */
+export const levelColor = (value: string, probe: ThinkingProbe): string => {
+  if (value === THINKING_OFF) {
+    return OFF_COLOR
   }
-  return guessThinking(model)
+  const index = probe.values.indexOf(value)
+  if (index < 0) {
+    return OFF_COLOR
+  }
+  const hue = Math.round((index * 137.5) % 360)
+  const light = 52 + (index % 3) * 4
+  return `hsl(${hue} 68% ${light}%)`
 }
 
 /**
- * 按模型名推断风格与可用档位。
- * 关键词取自常见厂商命名；推断结果的 source 标 guess，探测成功后会覆盖。
+ * 组装请求字段：
+ * - 关闭：reasoning_effort='none'（多数中转认这个）；anthropic 格式交由 store 的兜底处理
+ * - 有档位：原样字符串塞进 reasoning_effort
+ * - 无档位：返回空对象，完全不发思考字段
  */
-export const guessThinking = (model: string): ThinkingProbe => {
-  const id = model.toLowerCase()
-  const has = (...words: string[]) => words.some((word) => id.includes(word))
-
-  // DeepSeek：官方 anthropic 用 thinking.type，openai 端点也吃 thinking.type
-  if (has('deepseek', 'reasoner')) {
-    return { style: 'thinking', levels: has('reasoner') ? ALL_LEVELS : ['off'], at: 0, source: 'guess' }
-  }
-  // OpenAI o 系 / gpt-5 系：reasoning_effort
-  if (has('o1', 'o3', 'o4', 'gpt-5', 'gpt5')) {
-    return { style: 'effort', levels: ALL_LEVELS, at: 0, source: 'guess' }
-  }
-  // Anthropic 系：thinking.budget_tokens
-  if (has('claude', 'anthropic')) {
-    return { style: 'thinking', levels: ALL_LEVELS, at: 0, source: 'guess' }
-  }
-  // Qwen / 通义 / 硅基流动：enable_thinking
-  if (has('qwen', 'qwq', 'glm-z', 'z1', 'thinking')) {
-    return { style: 'enable', levels: ['off', 'low', 'medium', 'high'], at: 0, source: 'guess' }
-  }
-  // 未识别：只允许关闭，避免上游默认开思考又关不掉
-  return { style: 'effort', levels: ['off'], at: 0, source: 'guess' }
-}
-
-/** 档位 → 思考预算（tokens），Anthropic 风格的 budget_tokens 用它 */
-const levelBudget = (level: ThinkingLevel): number => {
-  switch (level) {
-    case 'low':
-      return 1024
-    case 'medium':
-      return 4096
-    case 'high':
-      return 16384
-    case 'max':
-      return 32768
-    default:
-      return 0
-  }
-}
-
-/**
- * 把档位翻译成请求体字段。
- * 返回空对象 = 这个档位在该风格下不额外发字段（off 且风格不支持关闭时）。
- */
-export const thinkingFields = (
-  level: ThinkingLevel,
-  probe: ThinkingProbe
-): Record<string, unknown> => {
-  const style = probe.style
-  if (style === 'none') {
+export const thinkingFields = (value: string, probe: ThinkingProbe): Record<string, unknown> => {
+  if (probe.source === 'none') {
     return {}
   }
-  if (style === 'thinking') {
-    if (level === 'off') {
-      return { thinking: { type: 'disabled' } }
-    }
-    return {
-      thinking: { type: 'enabled', budget_tokens: levelBudget(level) },
-    }
-  }
-  if (style === 'enable') {
-    if (level === 'off') {
-      return { enable_thinking: false }
-    }
-    return { enable_thinking: true }
-  }
-  // effort 风格
-  if (level === 'off') {
-    // OpenAI 官方没有「关闭」字段，只能不发；中转站普遍认 reasoning_effort: 'none'
-    return { reasoning_effort: 'none' }
-  }
-  return { reasoning_effort: level === 'max' ? 'high' : level }
-}
-
-/** 探测时依次尝试的写法（顺序＝最可能先成功的放前面） */
-const STYLE_ORDER: ThinkingStyle[] = ['effort', 'thinking', 'enable']
-
-type ProbeResult =
-  | { ok: true; style: ThinkingStyle }
-  | { ok: false; reason: string }
-
-const readErrorText = async (response: Response): Promise<string> => {
-  const text = await response.text().catch(() => '')
-  if (!text) {
-    return response.statusText || `HTTP ${response.status}`
-  }
-  try {
-    const json = JSON.parse(text) as { error?: { message?: string } }
-    return json.error?.message ?? text.slice(0, 200)
-  } catch {
-    return text.slice(0, 200)
-  }
+  return { reasoning_effort: value === THINKING_OFF ? 'none' : value }
 }
 
 /**
- * 用一条极短的请求验证某种写法能否被接受。
- * max_tokens=1，只为让服务端做完参数校验就收尾，尽量少花额度。
+ * 从 /v1/models 响应里挖档位枚举，原样带走。
+ * 各家字段名不同，只认「明确列出了字符串数组」的那几种。
  */
-const probeOnce = async (
-  origin: string,
-  apiKey: string,
-  model: string,
-  style: ThinkingStyle,
-  format: 'openai' | 'anthropic',
-  signal?: AbortSignal
-): Promise<ProbeResult> => {
-  const base = normalizeApiOrigin(origin)
-  const fields = thinkingFields('low', { style, levels: ALL_LEVELS, at: 0, source: 'probe' })
-  if (format === 'anthropic') {
-    // anthropic 端点用 messages 协议
-    const url = `${base}/v1/messages`
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 1,
-        messages: [{ role: 'user', content: 'hi' }],
-        ...fields,
-      }),
-      signal,
-    })
-    if (response.ok) {
-      return { ok: true, style }
-    }
-    return { ok: false, reason: await readErrorText(response) }
-  }
-  const url = `${base}/v1/chat/completions`
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 1,
-      messages: [{ role: 'user', content: 'hi' }],
-      ...fields,
-    }),
-    signal,
+const extractRemoteLevels = (payload: unknown, model: string): string[] => {
+  const data =
+    typeof payload === 'object' && payload !== null && Array.isArray((payload as { data?: unknown }).data)
+      ? ((payload as { data: unknown[] }).data as unknown[])
+      : []
+  const hit = data.find((item) => {
+    const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined
+    return typeof id === 'string' && id === model
   })
-  if (response.ok) {
-    return { ok: true, style }
+  if (!hit || typeof hit !== 'object') {
+    return []
   }
-  return { ok: false, reason: await readErrorText(response) }
+  const node = hit as Record<string, unknown>
+  const candidates = [
+    node.reasoning_efforts,
+    node.reasoningEfforts,
+    (node.reasoning as { efforts?: unknown } | undefined)?.efforts,
+    (node.capabilities as { thinking_levels?: unknown } | undefined)?.thinking_levels,
+    (node as { supported_reasoning_efforts?: unknown }).supported_reasoning_efforts,
+  ]
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) {
+      const values = candidate.filter(
+        (item): item is string => typeof item === 'string' && item.length > 0
+      )
+      if (values.length > 0) {
+        return values
+      }
+    }
+  }
+  return []
 }
 
 export type ProbeOutcome = {
-  /** 模型列表是否拉取成功（地址 + Key 是否正确） */
   modelsOk: boolean
   modelCount: number
-  /** 档位探测结果说明 */
-  message: string
-  /** 探测出可用风格的模型数 */
+  /** 带档位的模型数 */
   resolved: number
+  message: string
 }
 
 /**
- * 一次完整探测：
- * 1) GET /v1/models —— 不花 token，验证地址与 Key，拿到模型列表；
- * 2) 对前若干个模型依次试三种思考写法，先成功者为准；
- * 3) 三种都失败 → 记录 style='none'，聊天里的档位按钮对该模型置灰。
+ * 探测：只发一个 GET /v1/models（零 token）。
+ * 拿到响应里写了档位的模型就存原样枚举，没写的直接标成不支持，不再额外发请求去试。
  */
 export const probeThinkingSupport = async (
   origin: string,
   apiKey: string,
   models: string[],
-  format: 'openai' | 'anthropic',
   signal?: AbortSignal
 ): Promise<ProbeOutcome> => {
   const base = normalizeApiOrigin(origin)
 
-  // 第一步：拉模型列表，验证连通性且零成本
   let modelsOk = false
   let modelCount = 0
+  let payload: unknown = null
   try {
-    const url = `${base}/v1/models`
-    const response = await fetch(url, {
+    const response = await fetch(`${base}/v1/models`, {
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
       signal,
     })
     if (response.ok) {
-      const payload = (await response.json().catch(() => null)) as { data?: unknown[] } | null
-      modelCount = Array.isArray(payload?.data) ? payload.data.length : 0
+      payload = await response.json().catch(() => null)
+      const data = (payload as { data?: unknown[] } | null)?.data
+      modelCount = Array.isArray(data) ? data.length : 0
       modelsOk = true
     }
   } catch {
@@ -296,79 +170,47 @@ export const probeThinkingSupport = async (
   }
 
   if (!modelsOk) {
-    return {
-      modelsOk: false,
-      modelCount: 0,
-      message: '地址或密钥不通，未做档位探测',
-      resolved: 0,
-    }
+    return { modelsOk: false, modelCount: 0, resolved: 0, message: '地址或密钥不通' }
   }
 
-  // 第二步：挑前几个模型试档位，控制请求数（最多 3 个模型 × 最多 3 种写法）
-  const targets = models.slice(0, 3).filter(Boolean)
   let resolved = 0
-  const failures: string[] = []
-
-  for (const model of targets) {
-    let done = false
-    for (const style of STYLE_ORDER) {
-      if (signal?.aborted) {
-        return { modelsOk, modelCount, message: '探测已取消', resolved }
-      }
-      try {
-        const result = await probeOnce(origin, apiKey, model, style, format, signal)
-        if (result.ok) {
-          const levels =
-            style === 'effort' || style === 'thinking' ? ALL_LEVELS : (['off', 'low', 'medium', 'high'] as ThinkingLevel[])
-          saveProbe(origin, model, { style, levels, source: 'probe' })
-          resolved += 1
-          done = true
-          break
-        }
-        failures.push(`${model}/${style}: ${result.reason}`)
-      } catch (error) {
-        failures.push(`${model}/${style}: ${error instanceof Error ? error.message : String(error)}`)
-      }
-    }
-    if (!done) {
-      // 三写法全被拒：标记为不支持档位，UI 置灰
-      saveProbe(origin, model, { style: 'none', levels: ['off'], source: 'probe' })
+  for (const model of models.slice(0, 30)) {
+    const remote = extractRemoteLevels(payload, model)
+    if (remote.length > 0) {
+      saveProbe(origin, model, { values: remote, source: 'remote' })
+      resolved += 1
+    } else {
+      saveProbe(origin, model, { values: [], source: 'none' })
     }
   }
 
-  if (resolved === 0) {
-    return {
-      modelsOk,
-      modelCount,
-      message: failures[0] ? `档位写法均被拒绝：${failures[0]}` : '未取到可探测的模型',
-      resolved: 0,
-    }
-  }
   return {
     modelsOk,
     modelCount,
-    message: `已识别 ${resolved} 个模型的思考写法`,
     resolved,
+    message:
+      resolved > 0 ? `已取到 ${resolved} 个模型的档位` : '该接口不返回档位，思考按钮将置灰',
   }
 }
 
-/** 某模型在当前接口下可选的档位（聊天按钮用它渲染列表） */
-export const availableLevels = (origin: string, model: string): ThinkingLevel[] => {
-  const probe = resolveThinking(origin, model)
-  return probe.levels
-}
-
-/** 当前接口下该模型是否根本无法控制思考（按钮置灰） */
+/** 当前模型是否无档位（按钮置灰） */
 export const thinkingUnsupported = (origin: string, model: string): boolean =>
-  resolveThinking(origin, model).style === 'none'
+  resolveThinking(origin, model).source === 'none'
 
-/** 组装当前设置的思考字段（store 发请求时调用） */
-export const currentThinkingFields = (level: ThinkingLevel, model: string): Record<string, unknown> => {
-  const state = useSettings.getState()
-  const probe = resolveThinking(state.apiOrigin, model)
-  if (!probe.levels.includes(level)) {
-    // 该档位这家不认，退回关闭，避免直接 400
-    return thinkingFields('off', probe)
+/** 当前模型的档位列表（含关闭） */
+export const availableLevels = (origin: string, model: string): string[] =>
+  levelList(resolveThinking(origin, model))
+
+/** 组装本次请求的思考字段；存下的档位在新接口不存在时退回关闭 */
+export const currentThinkingFields = (
+  value: string,
+  model: string,
+  origin: string
+): Record<string, unknown> => {
+  const probe = resolveThinking(origin, model)
+  if (probe.source === 'none') {
+    return {}
   }
-  return thinkingFields(level, probe)
+  const safe = levelList(probe).includes(value) ? value : THINKING_OFF
+  return thinkingFields(safe, probe)
 }

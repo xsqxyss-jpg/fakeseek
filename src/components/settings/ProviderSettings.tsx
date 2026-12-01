@@ -63,9 +63,11 @@ export const ProviderSettings = () => {
     setProbing(true)
     setProbeTip(null)
     try {
-      const outcome = await probeThinkingSupport(origin, key, modelIds, format)
+      const outcome = await probeThinkingSupport(origin, key, modelIds)
       setProbeTip(
-        outcome.modelsOk ? t('settingsProbeSummary', { count: outcome.modelCount }) : outcome.message
+        outcome.modelsOk
+          ? `${t('settingsProbeSummary', { count: outcome.modelCount })} · ${outcome.message}`
+          : outcome.message
       )
     } finally {
       setProbing(false)

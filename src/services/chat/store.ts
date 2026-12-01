@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { createId } from '../../utils/id.js'
 import { ApiError, streamMessage } from '../api/client.js'
 import { getApiOrigin, streamOpenAIChat } from '../api/provider.js'
-import { currentThinkingFields } from '../api/thinking.js'
+import { currentThinkingFields, resolveThinking, THINKING_OFF } from '../api/thinking.js'
 import {
   dropContextSummary,
   ensureContextSummary,
@@ -1321,15 +1321,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
 
         if (apiFormat === 'anthropic') {
           // ① 已移除 safety_check 与 DeepSeek 扩展 tools，回归裸调，解除单条 32K 限制
-          // 思考档位：按探测结果翻译成该接口认识的写法；不支持档位时退回 disabled
-          const level = initial.thinking ? useSettings.getState().thinkingLevel : 'off'
-          const thinkingBody = currentThinkingFields(level, model) as {
-            thinking?: { type: 'enabled' | 'disabled'; budget_tokens?: number }
-            reasoning_effort?: string
-            enable_thinking?: boolean
-          }
-          const anthropicThinking =
-            thinkingBody.thinking ?? { type: initial.thinking ? 'enabled' : 'disabled' }
+          // 思考：接口没给档位就不发思考字段；给了就把原样档位塞进 reasoning_effort（非 anthropic 端点适用）
+          const level = initial.thinking ? useSettings.getState().thinkingLevel : THINKING_OFF
+          const probe = resolveThinking(useSettings.getState().apiOrigin, model)
+          const hasLevels = probe.source !== 'none'
           const events = streamMessage(
             useSettings.getState().apiKey ?? '',
             {
@@ -1337,7 +1332,16 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               max_tokens: maxTokens,
               system: systemPrompt,
               messages,
-              thinking: anthropicThinking,
+              ...(hasLevels
+                ? {
+                    thinking: {
+                      type:
+                        level === THINKING_OFF
+                          ? ('disabled' as const)
+                          : ('enabled' as const),
+                    },
+                  }
+                : {}),
               ...(titleRequests.has(controller) && !isWorkshop ? { title: { enabled: true } } : {}),
             },
             controller.signal
@@ -1408,11 +1412,11 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                 max_tokens: maxTokens,
                 messages: openAIMessages,
                 ...(clientTools.length > 0 ? { tools: clientTools, tool_choice: 'auto' } : {}),
-                // 思考档位按探测结果翻译；不再写死「只有 deepseek 才带思考字段」，
-                // 否则第三方接口关不掉思考，模型会自己默认开。
+                // 接口在 /v1/models 里给了档位就原样发；没给就完全不带思考字段
                 ...(currentThinkingFields(
-                  initial.thinking ? useSettings.getState().thinkingLevel : 'off',
-                  model
+                  initial.thinking ? useSettings.getState().thinkingLevel : THINKING_OFF,
+                  model,
+                  origin
                 ) as Record<string, unknown>),
               },
               controller.signal

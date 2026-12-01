@@ -2,7 +2,7 @@
   "version": "1.0.33",
   "versionCode": 34,
   "url": "https://gcore.jsdelivr.net/gh/xsqxyss-jpg/fakeseek@main/fakeseek-v1.0.33-final.apk",
-  "notes": "深度思考改成五档：关闭/低/中/高/最高，按钮位置不变，点开弹列表，每个档位带自己的颜色，关闭是灰色\n档位按模型自动适配，换模型立刻生效，不用重进设置\n填完接口地址保存时自动探测：先验连通性和密钥，再把模型列表和思考档位一起拉下来\n探测失败就自动换写法，三种都不认就置灰按钮，不会让聊天请求直接报错\n探测只用一条极短请求，尽量少花额度\n项目主页：github.com/xsqxyss-jpg/fakeseek（顺手点个 Star？谢啦）",
+  "notes": "深度思考不再预设档位：接口返回什么档位就原样显示、原样发回去，英文中文都不翻译\n接口不返回档位的模型，思考按钮直接置灰，请求里也不带任何思考字段\n每出现一个新档位自动分配一个颜色，关闭固定灰色\n填完接口地址或保存密钥时自动探一次，只发一条 /v1/models，零 token\n模型列表和档位一起热加载，换模型立刻生效\n项目主页：github.com/xsqxyss-jpg/fakeseek（顺手点个 Star？谢啦）",
   "publishedAt": "2026-12-01",
   "repoUrl": "https://github.com/xsqxyss-jpg/fakeseek"
 }

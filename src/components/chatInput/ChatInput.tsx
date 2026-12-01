@@ -16,9 +16,11 @@ import { IconPlusCircleOutline24, IconArrowUp24, IconCameraOutline24, IconImageO
 import { setModel, setSearch, setThinkingLevel, useSettings, getWallpaperTextColor } from '../../services/settings.js'
 import {
   availableLevels,
-  LEVEL_META,
+  levelColor,
+  levelLabel,
+  levelList,
+  resolveThinking,
   thinkingUnsupported,
-  type ThinkingLevel,
 } from '../../services/api/thinking.js'
 import { estimateTokens } from '../../services/api/modelLimits.js'
 import { hitRate, useUsage } from '../../services/chat/usage.js'
@@ -290,10 +292,15 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               <IconThinkOutline14 />
               {/* 按钮本体与文案不变，只用小圆点的颜色区分当前档位；关闭时不出点 */}
               <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
-              {thinking ? (
+              {thinking && thinkingLevel !== '__off__' ? (
                 <span
                   className={styles.levelDot}
-                  style={{ backgroundColor: LEVEL_META[thinkingLevel].color }}
+                  style={{
+                    backgroundColor: levelColor(
+                      thinkingLevel,
+                      resolveThinking(apiOriginNow, currentModelId)
+                    ),
+                  }}
                   aria-hidden
                 />
               ) : null}
@@ -302,7 +309,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           {thinkMenuOpen && !thinkUnsupported ? (
             <div className={styles.levelMenu} data-fs-area="thinking-level-menu">
               {availableLevels(apiOriginNow, currentModelId).map((level) => {
-                const meta = LEVEL_META[level]
+                const probe = resolveThinking(apiOriginNow, currentModelId)
                 const active = level === thinkingLevel
                 return (
                   <button
@@ -316,9 +323,10 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
                   >
                     <span
                       className={styles.levelSwatch}
-                      style={{ backgroundColor: meta.color }}
+                      style={{ backgroundColor: levelColor(level, probe) }}
                     />
-                    <span>{meta.label}</span>
+                    {/* 档位文字原样显示，不做中文映射 */}
+                    <span>{levelLabel(level)}</span>
                     {active ? <span className={styles.levelCheck}>✓</span> : null}
                   </button>
                 )
