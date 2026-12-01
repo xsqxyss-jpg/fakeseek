@@ -18,6 +18,7 @@ export const Modal = ({
   className,
   mainClassName,
   titleClassName,
+  fsArea,
   onClose,
 }: {
   title: ReactNode
@@ -30,6 +31,8 @@ export const Modal = ({
   mainClassName?: string
   /** 标题容器的 class（如设置页需要撑满整行做居中标题） */
   titleClassName?: string
+  /** 外壳语义区域标识（data-fs-area） */
+  fsArea?: string
   /** 传 undefined 时锁定：Esc / 点遮罩 / 关闭按钮全部失效，用于导入进度等不可中断态 */
   onClose?: () => void
 }) => {
@@ -55,15 +58,17 @@ export const Modal = ({
   return createPortal(
     <div
       className={styles.overlay}
+      data-fs-area="modal-overlay"
       onMouseDown={(event) => event.target === event.currentTarget && onClose?.()}
     >
       <div
         className={clsx(styles.content, className)}
+        data-fs-area={fsArea ?? 'modal-dialog'}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <div className={styles.header}>
+        <div className={styles.header} data-fs-area="modal-header">
           <div id={titleId} className={clsx(styles.title, titleClassName)}>
             {title}
           </div>

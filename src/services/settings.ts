@@ -11,9 +11,20 @@ export type ThemePreference = 'light' | 'dark' | 'system'
 /** 超长单条输入的处理方式（互斥三选一）：关闭 / 自动转 txt 文档 / 自动分段发送 */
 export type LongInputMode = 'off' | 'file' | 'split'
 
-/** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、深度思考与智能搜索开关、侧边栏收起状态、上下文保留轮数 */
+export type ApiFormat = 'openai' | 'anthropic'
+export type SearchProvider = 'deepseek' | 'none'
+
+export const DEFAULT_API_ORIGIN = 'https://api.deepseek.com'
+
+/** 本机设置，存 localStorage：API 配置、语言、主题、位置、朗读音色、开关、搜索、侧边栏收起状态 */
 type Settings = {
+  apiOrigin: string
+  apiFormat: ApiFormat
   apiKey: string | null
+  allowChatThemeTools: boolean
+  searchProvider: SearchProvider
+  searchApiKey: string | null
+  regexEnabled: boolean
   locale: Locale
   themePreference: ThemePreference
   location: UserLocation | null
@@ -63,7 +74,13 @@ export const FONT_SCALE_PX = [14, 15, 16, 17, 18, 20] as const
 export const CONTEXT_ROUNDS_OPTIONS = [0, 5, 10, 20, 50] as const
 
 const KEYS = {
+  apiOrigin: 'chat-demo:api-origin',
+  apiFormat: 'chat-demo:api-format',
   apiKey: 'chat-demo:api-key',
+  allowChatThemeTools: 'chat-demo:allow-chat-theme-tools',
+  searchProvider: 'chat-demo:search-provider',
+  searchApiKey: 'chat-demo:search-api-key',
+  regexEnabled: 'chat-demo:regex-enabled',
   locale: 'chat-demo:locale',
   location: 'chat-demo:location',
   themePreference: 'chat-demo:theme-preference',
@@ -151,8 +168,22 @@ const initialContextKeepRounds = (): number => {
   return (CONTEXT_ROUNDS_OPTIONS as readonly number[]).includes(saved) ? saved : 0
 }
 
+export const normalizeApiOrigin = (raw: string | null | undefined): string => {
+  const trimmed = (raw ?? '').trim().replace(/\/+$/, '')
+  if (!trimmed) {
+    return DEFAULT_API_ORIGIN
+  }
+  return trimmed.replace(/\/v1$/i, '')
+}
+
 export const useSettings = create<Settings>(() => ({
+  apiOrigin: normalizeApiOrigin(read(KEYS.apiOrigin)),
+  apiFormat: read(KEYS.apiFormat) === 'anthropic' ? 'anthropic' : 'openai',
   apiKey: read(KEYS.apiKey),
+  allowChatThemeTools: read(KEYS.allowChatThemeTools) === 'true',
+  searchProvider: read(KEYS.searchProvider) === 'none' ? 'none' : 'deepseek',
+  searchApiKey: read(KEYS.searchApiKey),
+  regexEnabled: read(KEYS.regexEnabled) !== 'false',
   locale: initialLocale(),
   location: initialLocation(),
   themePreference: initialThemePreference(),
@@ -203,6 +234,38 @@ export const setThemePreference = (themePreference: ThemePreference) => {
 export const setTtsVoice = (ttsVoice: TtsVoice) => {
   write(KEYS.ttsVoice, ttsVoice)
   useSettings.setState({ ttsVoice })
+}
+
+export const setApiOrigin = (apiOrigin: string) => {
+  const normalized = normalizeApiOrigin(apiOrigin)
+  write(KEYS.apiOrigin, normalized)
+  useSettings.setState({ apiOrigin: normalized })
+}
+
+export const setApiFormat = (apiFormat: ApiFormat) => {
+  write(KEYS.apiFormat, apiFormat)
+  useSettings.setState({ apiFormat })
+}
+
+export const setAllowChatThemeTools = (allowChatThemeTools: boolean) => {
+  write(KEYS.allowChatThemeTools, String(allowChatThemeTools))
+  useSettings.setState({ allowChatThemeTools })
+}
+
+export const setSearchProvider = (searchProvider: SearchProvider) => {
+  write(KEYS.searchProvider, searchProvider)
+  useSettings.setState({ searchProvider })
+}
+
+export const setSearchApiKey = (searchApiKey: string | null) => {
+  const trimmed = searchApiKey?.trim() ? searchApiKey.trim() : null
+  write(KEYS.searchApiKey, trimmed)
+  useSettings.setState({ searchApiKey: trimmed })
+}
+
+export const setRegexEnabled = (regexEnabled: boolean) => {
+  write(KEYS.regexEnabled, String(regexEnabled))
+  useSettings.setState({ regexEnabled })
 }
 
 export const setApiKey = (apiKey: string | null) => {

@@ -1,7 +1,14 @@
 import clsx from 'clsx'
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useThemeStudio } from '../../features/theme/apply.js'
+import {
+  resolveThemeLayout,
+  type InputRightKey,
+  type InputToolKey,
+} from '../../features/theme/layout.js'
 import {
   IconGlobeLanguageOutline14,
+  IconRefreshOutline16,
   IconStopFill16,
   IconThinkOutline14,
 } from '../base/icons.js'
@@ -9,7 +16,8 @@ import { IconPlusCircleOutline24, IconArrowUp24, IconCameraOutline24, IconImageO
 import { setModel, setSearch, setThinking, useSettings, getWallpaperTextColor } from '../../services/settings.js'
 import { estimateTokens } from '../../services/api/modelLimits.js'
 import { hitRate, useUsage } from '../../services/chat/usage.js'
-import { BUILTIN_MODELS, cachedModels, fetchModels, type ModelOption } from '../../services/api/models.js'
+import { refreshModels, useModelList } from '../../services/api/models.js'
+import { Select } from '../base/Select.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
 import {
@@ -221,9 +229,141 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     }
   }
 
+  const rawLayout = useThemeStudio(
+    (state) => state.versions.find((v) => v.id === state.activeId)?.layout
+  )
+  const { inputToolsOrder, inputRightOrder } = resolveThemeLayout(rawLayout)
+
+  const renderInputTools = (): ReactNode[] => {
+    const toolMap: Record<InputToolKey, ReactNode> = {
+      think: (
+        <Tooltip key="think" content={t('deactivatedThinkTooltip')}>
+          <button
+            type="button"
+            className={clsx(styles.toggle, thinking && styles.selected)}
+            data-fs-area="input-toggle-think"
+            aria-label={t('thinkingSwitch')}
+            aria-pressed={thinking}
+            onClick={() => setThinking(!thinking)}
+          >
+            <IconThinkOutline14 />
+            <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
+          </button>
+        </Tooltip>
+      ),
+      search: (
+        <Tooltip key="search" content={t('deactivatedSearchTooltip')}>
+          <button
+            type="button"
+            className={clsx(styles.toggle, search && styles.selected)}
+            data-fs-area="input-toggle-search"
+            aria-label={t('search')}
+            aria-pressed={search}
+            onClick={() => setSearch(!search)}
+          >
+            <IconGlobeLanguageOutline14 />
+            <span className={styles.toggleLabel}>{t('search')}</span>
+          </button>
+        </Tooltip>
+      ),
+    }
+    return inputToolsOrder.map((key) => toolMap[key])
+  }
+
+  const renderInputRight = (): ReactNode[] => {
+    const primaryNode =
+      streaming && sessionId ? (
+        <button
+          key="primary"
+          type="button"
+          className={styles.sendButton}
+          data-fs-area="input-send"
+          aria-label={t('chatInputStopButtonTooltip')}
+          onClick={() => {
+            stopReadAloud()
+            stopReply(sessionId)
+          }}
+        >
+          <IconStopFill16 />
+        </button>
+      ) : hasText ? (
+        <button
+          key="primary"
+          type="button"
+          className={clsx(styles.sendButton, !canSend && styles.sendButtonDisabled)}
+          data-fs-area="input-send"
+          aria-label={t('send')}
+          disabled={!canSend}
+          onClick={send}
+        >
+          <IconArrowUp24 />
+        </button>
+      ) : voiceMode && isMobile ? (
+        <button
+          key="primary"
+          type="button"
+          className={styles.attachButton}
+          aria-label={t('voiceInputBackToKeyboard')}
+          onClick={() => {
+            voice.cancel()
+            setVoiceMode(false)
+          }}
+        >
+          <IconKeyboardOutline24 />
+        </button>
+      ) : (
+        <VoiceButton
+          key="primary"
+          status={voice.status}
+          disabled={!voice.available}
+          seconds={voice.seconds}
+          onClick={() => {
+            if (isMobile) {
+              setVoiceMode(true)
+              closeMorePanel()
+              setAttachOpen(false)
+              return
+            }
+            if (
+              voice.status !== 'idle' ||
+              (!useChatStore.getState().importingHistory && ensureApiKey())
+            ) {
+              void voice.toggle()
+            }
+          }}
+        />
+      )
+
+    const rightMap: Record<InputRightKey, ReactNode> = {
+      attach: (
+        <button
+          key="attach"
+          type="button"
+          className={clsx(styles.attachButton, attachOpen && styles.attachButtonOpen)}
+          data-fs-area="input-attach-btn"
+          aria-label={t('uploadFile')}
+          aria-expanded={attachOpen}
+          disabled={importingHistory}
+          onClick={() => {
+            if (!useSettings.getState().apiKey) {
+              showToast({ key: 'attachNeedsKey' })
+              return
+            }
+            setAttachOpen(!attachOpen)
+          }}
+        >
+          <IconPlusCircleOutline24 />
+        </button>
+      ),
+      primary: primaryNode,
+    }
+    return inputRightOrder.map((key) => rightMap[key])
+  }
+
   return (
     <div
       className={clsx(styles.wrapper, sessionId === null ? styles.home : styles.session)}
+      data-fs-area="input-box"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           textareaRef.current?.focus({ preventScroll: true })
@@ -261,6 +401,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           <textarea
             ref={textareaRef}
             className={styles.textarea}
+            data-fs-area="input-textarea"
             placeholder={t('chatInputPlaceholderChat')}
             rows={2}
             // 移动端不自动聚焦，避免一打开就弹出键盘
@@ -307,53 +448,12 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           </div>
         ) : null}
       </div>
-      <div className={styles.functionRow}>
-        {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
+      <div className={styles.functionRow} data-fs-area="input-toolbar">
         <div ref={togglesRef} className={styles.toggles}>
-          <Tooltip content={t('deactivatedThinkTooltip')}>
-            <button
-              type="button"
-              className={clsx(styles.toggle, thinking && styles.selected)}
-              aria-label={t('thinkingSwitch')}
-              aria-pressed={thinking}
-              onClick={() => setThinking(!thinking)}
-            >
-              <IconThinkOutline14 />
-              <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={t('deactivatedSearchTooltip')}>
-            <button
-              type="button"
-              className={clsx(styles.toggle, search && styles.selected)}
-              aria-label={t('search')}
-              aria-pressed={search}
-              onClick={() => setSearch(!search)}
-            >
-              <IconGlobeLanguageOutline14 />
-              <span className={styles.toggleLabel}>{t('search')}</span>
-            </button>
-          </Tooltip>
+          {renderInputTools()}
         </div>
         <div className={styles.right}>
-          {/* 官方布局：⊕ 在前、语音/发送在后，两枚贴右对齐 */}
-          <button
-            type="button"
-            className={clsx(styles.attachButton, attachOpen && styles.attachButtonOpen)}
-            aria-label={t('uploadFile')}
-            aria-expanded={attachOpen}
-            disabled={importingHistory}
-            onClick={() => {
-              // 附件走官方 Files API，必须先有 Key；没有就提示原因，不闷头跳设置。
-              if (!useSettings.getState().apiKey) {
-                showToast({ key: 'attachNeedsKey' })
-                return
-              }
-              setAttachOpen(!attachOpen)
-            }}
-          >
-            <IconPlusCircleOutline24 />
-          </button>
+          {renderInputRight()}
           <input
             ref={fileInputRef}
             type="file"
@@ -393,63 +493,6 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               setAttachOpen(false)
             }}
           />
-          {streaming && sessionId ? (
-            <button
-              type="button"
-              className={styles.sendButton}
-              aria-label={t('chatInputStopButtonTooltip')}
-              onClick={() => {
-                stopReadAloud()
-                stopReply(sessionId)
-              }}
-            >
-              <IconStopFill16 />
-            </button>
-          ) : hasText ? (
-            <button
-              type="button"
-              className={clsx(styles.sendButton, !canSend && styles.sendButtonDisabled)}
-              aria-label={t('send')}
-              disabled={!canSend}
-              onClick={send}
-            >
-              <IconArrowUp24 />
-            </button>
-          ) : voiceMode && isMobile ? (
-            /* 语音面板态：点击切回键盘输入，官方行为 */
-            <button
-              type="button"
-              className={styles.attachButton}
-              aria-label={t('voiceInputBackToKeyboard')}
-              onClick={() => {
-                voice.cancel()
-                setVoiceMode(false)
-              }}
-            >
-              <IconKeyboardOutline24 />
-            </button>
-          ) : (
-            <VoiceButton
-              status={voice.status}
-              disabled={!voice.available}
-              seconds={voice.seconds}
-              onClick={() => {
-                // 移动端：点一下进入「按住说话」面板，不直接录音
-                if (isMobile) {
-                  setVoiceMode(true)
-                  closeMorePanel()
-                  setAttachOpen(false)
-                  return
-                }
-                if (
-                  voice.status !== 'idle' ||
-                  (!useChatStore.getState().importingHistory && ensureApiKey())
-                ) {
-                  void voice.toggle()
-                }
-              }}
-            />
-          )}
         </div>
       </div>
       {morePanelOpen && !streaming ? (
@@ -496,21 +539,21 @@ const AttachPanel = ({
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className={styles.attachPanel}>
+    <div className={styles.attachPanel} data-fs-area="attach-panel">
       <div className={styles.attachPanelRow}>
-        <button type="button" className={styles.attachCard} onClick={onCamera}>
+        <button type="button" className={styles.attachCard} data-fs-area="attach-card" onClick={onCamera}>
           <span className={styles.attachCardIcon}>
             <IconCameraOutline24 />
           </span>
           <span className={styles.attachCardLabel}>{t('attachCamera')}</span>
         </button>
-        <button type="button" className={styles.attachCard} onClick={onGallery}>
+        <button type="button" className={styles.attachCard} data-fs-area="attach-card" onClick={onGallery}>
           <span className={styles.attachCardIcon}>
             <IconImageOutline24 />
           </span>
           <span className={styles.attachCardLabel}>{t('attachGallery')}</span>
         </button>
-        <button type="button" className={styles.attachCard} onClick={onFile}>
+        <button type="button" className={styles.attachCard} data-fs-area="attach-card" onClick={onFile}>
           <span className={styles.attachCardIcon}>
             <IconFileOutline24 />
           </span>
@@ -522,88 +565,79 @@ const AttachPanel = ({
 }
 
 /**
- * 输入卡上方的「更多」面板（可展开/收起）：官方主界面没有这些信息，
- * 所以只在这个折叠层里露出——模型切换 + 累计缓存命中率与 token 用量。
+ * 输入卡上方的「更多」单行紧凑条：
+ * 左侧下拉选择器只展示当前选中模型（支持从渠道热加载全部模型列表），右侧紧邻展示缓存命中率。
  */
 const MorePanel = ({ onClose }: { onClose: () => void }) => {
   const t = useTranslate()
   const model = useSettings((state) => state.model)
   const apiKey = useSettings((state) => state.apiKey)
+  const apiOrigin = useSettings((state) => state.apiOrigin)
   const totals = useUsage()
   const rate = hitRate(totals)
-  /** 模型清单：先手缓存，有 Key 时再后台刷新一次（7 天缓存，不产生费用） */
-  const [models, setModels] = useState<ModelOption[]>(() => {
-    const cached = cachedModels()
-    return cached.length > 0 ? cached : BUILTIN_MODELS
-  })
-  const [loading, setLoading] = useState(false)
+  const models = useModelList((state) => state.models)
+  const loading = useModelList((state) => state.loading)
+  const cachedOrigin = useModelList((state) => state.origin)
 
   useEffect(() => {
     if (!apiKey) {
       return
     }
-    let cancelled = false
-    setLoading(true)
-    fetchModels(apiKey)
-      .then((list) => {
-        if (!cancelled && list.length > 0) {
-          setModels(list)
-        }
-      })
-      .catch(() => {
-        // 拉取失败保留现有清单（缓存或内置），不打断对话
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false)
-        }
-      })
-    return () => {
-      cancelled = true
+    if (cachedOrigin !== apiOrigin) {
+      void refreshModels(apiKey, true, apiOrigin)
+    } else {
+      void refreshModels(apiKey, false, apiOrigin)
     }
-  }, [apiKey])
+  }, [apiKey, apiOrigin, cachedOrigin])
+
+  const options = models.some((item) => item.id === model)
+    ? models.map((item) => ({ value: item.id, label: item.label }))
+    : [{ value: model, label: model }, ...models.map((item) => ({ value: item.id, label: item.label }))]
 
   return (
-    <div className={styles.morePanel} role="group" aria-label={t('moreOptions')}>
-      <div className={styles.moreSection}>
-        <div className={styles.moreSectionTitle}>
-          {t('modelSwitch')}
-          {loading ? <span className={styles.moreLoading}> · {t('modelLoading')}</span> : null}
+    <div
+      className={styles.morePanel}
+      data-fs-area="more-panel"
+      role="group"
+      aria-label={t('moreOptions')}
+    >
+      <div className={styles.moreSingleRow}>
+        <div className={styles.moreModelGroup}>
+          <Select
+            ariaLabel={t('modelSwitch')}
+            className={styles.moreModelSelect}
+            value={model}
+            options={options}
+            onChange={(id) => {
+              setModel(id)
+              onClose()
+            }}
+          />
+          <button
+            type="button"
+            className={styles.moreRefreshBtn}
+            aria-label={t('modelRefresh')}
+            disabled={loading || !apiKey}
+            onClick={() => void refreshModels(apiKey, true, apiOrigin)}
+          >
+            <IconRefreshOutline16 />
+          </button>
         </div>
-        <div className={styles.modelRow}>
-          {models.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={clsx(styles.modelOption, model === item.id && styles.modelSelected)}
-              aria-pressed={model === item.id}
-              onClick={() => {
-                setModel(item.id)
-                onClose()
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        {apiKey ? null : <div className={styles.moreHint}>{t('modelNeedsKey')}</div>}
-      </div>
-      <div className={styles.moreDivider} />
-      <div className={styles.moreSection}>
-        <div className={styles.moreSectionTitle}>{t('cacheHitRate')}</div>
-        <div className={styles.moreStats}>
-          <span className={styles.moreStatMain}>
+        <div
+          className={styles.moreInlineStats}
+          title={t('cacheHitDetail', {
+            hit: totals.cacheHit,
+            miss: totals.cacheMiss,
+            requests: totals.requests,
+          })}
+        >
+          <span className={styles.moreStatLabel}>{t('cacheHitRate')}</span>
+          <span className={styles.moreStatInlineVal}>
             {rate === null ? '—' : `${(rate * 100).toFixed(1)}%`}
           </span>
-          <span className={styles.moreStatSub}>
-            {t('cacheHitDetail', {
-              hit: totals.cacheHit,
-              miss: totals.cacheMiss,
-              requests: totals.requests,
-            })}
-          </span>
         </div>
       </div>
+      {apiKey ? null : <div className={styles.moreHint}>{t('modelNeedsKey')}</div>}
     </div>
   )
 }

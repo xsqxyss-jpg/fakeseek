@@ -8,9 +8,9 @@
   cursor: text;
   font-size: 16px;
   line-height: var(--line-height);
-  border-radius: 24px;
-  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
-  background: var(--dsw-specific-input-major);
+  border-radius: var(--fs-input-radius, 24px);
+  border: 1px solid var(--fs-input-border, var(--dsw-alias-border-l2-darkmode-thin));
+  background: var(--fs-input-bg, var(--dsw-specific-input-major));
   overflow: hidden;
 }
 
@@ -192,8 +192,8 @@
   outline: none;
   overscroll-behavior: contain;
   background-color: transparent;
-  color: var(--dsw-alias-label-primary);
-  caret-color: var(--dsw-alias-brand-text);
+  color: var(--fs-input-color, var(--dsw-alias-label-primary));
+  caret-color: var(--fs-accent-color, var(--dsw-alias-brand-text));
 
   &::placeholder {
     color: var(--dsw-alias-label-caption);
@@ -288,10 +288,10 @@
   gap: 4px;
   height: 34px;
   padding: 0 12px;
-  border-radius: 18px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  background-color: transparent;
-  color: var(--dsw-alias-label-primary);
+  border-radius: var(--fs-btn-radius, 18px);
+  border: 1px solid var(--fs-toggle-border, var(--fs-border-color, var(--dsw-alias-border-l2)));
+  background-color: var(--fs-toggle-bg, transparent);
+  color: var(--fs-toggle-color, var(--fs-text-primary, var(--dsw-alias-label-primary)));
   font: inherit;
   font-size: 13px;
   line-height: 20px;
@@ -312,9 +312,9 @@
   }
 
   &.selected {
-    background-color: var(--dsw-alias-button-ghost-active-fill);
-    color: var(--dsw-alias-brand-text);
-    border-color: var(--dsw-alias-button-ghost-active-border);
+    background-color: var(--fs-toggle-active-bg, var(--dsw-alias-button-ghost-active-fill));
+    color: var(--fs-toggle-active-color, var(--fs-accent-color, var(--dsw-alias-brand-text)));
+    border-color: var(--fs-toggle-active-border, var(--fs-accent-color, var(--dsw-alias-button-ghost-active-border)));
 
     &:hover {
       background-color: var(--dsw-alias-button-ghost-active-hover);
@@ -341,8 +341,8 @@
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-static-neutral-bluish-00);
+  background: var(--fs-send-bg, var(--fs-accent-color, var(--dsw-alias-button-primary-fill)));
+  color: var(--fs-send-color, var(--dsw-static-neutral-bluish-00));
   cursor: pointer;
   transition: background 0.2s ease;
 
@@ -366,8 +366,9 @@
   height: 36px;
   padding: 0;
   border: none;
+  border-radius: var(--fs-icon-btn-radius, 50%);
   background: none;
-  color: var(--dsw-alias-label-primary);
+  color: var(--fs-icon-btn-color, var(--fs-text-primary, var(--dsw-alias-label-primary)));
   cursor: pointer;
 
   svg {
@@ -382,18 +383,18 @@
 }
 
 @media not all and (min-width: 768px) {
-  /* 输入卡：更圆的胶囊卡片，贴近官方 App 底部输入框 */
+  /* 输入卡：更圆的胶囊卡片，贴近官方 App 底部输入框（可被 --fs-input-radius 覆写） */
   .wrapper {
-    border-radius: 26px;
-    border-color: transparent;
-    box-shadow:
+    border-radius: var(--fs-input-radius, 26px);
+    border-color: var(--fs-input-border, transparent);
+    box-shadow: var(--fs-shadow-card,
       0 2px 12px rgba(0, 0, 0, 0.06),
-      0 8px 32px rgba(72, 104, 178, 0.06);
+      0 8px 32px rgba(72, 104, 178, 0.06));
   }
 
   .textarea,
   .mirror {
-    font-size: var(--app-font-size, 16px);
+    font-size: var(--fs-font-size-base, var(--app-font-size, 16px));
     padding-left: 18px;
   }
 
@@ -402,20 +403,21 @@
     gap: 6px;
   }
 
-  /* 官方胶囊：未选=白底细灰边，选中=浅蓝底蓝字无边；文字永不被折叠 */
+  /* 开关胶囊：默认遵循语义变量，未覆写时保持白底细灰边 / 选中浅蓝 */
   .toggle {
     height: 38px;
     padding: 0 10px;
-    border-radius: 100px;
-    border-color: var(--dsw-alias-border-l2);
-    background-color: var(--dsw-alias-bg-base);
+    border-radius: var(--fs-btn-radius, 100px);
+    border-color: var(--fs-toggle-border, var(--fs-border-color, var(--dsw-alias-border-l2)));
+    background-color: var(--fs-toggle-bg, var(--dsw-alias-bg-base));
+    color: var(--fs-toggle-color, var(--fs-text-primary, var(--dsw-alias-label-primary)));
     font-size: 14px;
     gap: 4px;
 
     &.selected {
-      background-color: var(--dsw-alias-button-ghost-active-fill);
-      color: var(--dsw-alias-brand-text);
-      border-color: transparent;
+      background-color: var(--fs-toggle-active-bg, var(--dsw-alias-button-ghost-active-fill));
+      color: var(--fs-toggle-active-color, var(--fs-accent-color, var(--dsw-alias-brand-text)));
+      border-color: var(--fs-toggle-active-border, transparent);
     }
   }
 
@@ -458,8 +460,9 @@
   height: 36px;
   padding: 0;
   border: none;
+  border-radius: var(--fs-icon-btn-radius, 50%);
   background: none;
-  color: var(--dsw-alias-label-primary);
+  color: var(--fs-icon-btn-color, var(--fs-text-primary, var(--dsw-alias-label-primary)));
   cursor: pointer;
 
   svg {
@@ -469,20 +472,83 @@
 }
 
 .moreButtonOpen {
-  color: var(--dsw-alias-brand-text);
+  color: var(--fs-accent-color, var(--dsw-alias-brand-text));
 }
 
 /* 更多面板：贴在输入卡上方，圆角卡片，可再次点按钮收起 */
 .morePanel {
   box-sizing: border-box;
   width: 100%;
-  padding: 14px 16px;
-  border-top: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
-  background-color: var(--dsw-alias-bg-base);
+  padding: 10px 14px;
+  border-top: 1px solid var(--fs-border-color, var(--dsw-alias-border-l2-darkmode-thin));
+  background-color: var(--fs-panel-bg, var(--dsw-alias-bg-base));
   cursor: default;
   /* 盖在遮罩之上 */
   position: relative;
   z-index: 2;
+}
+
+.moreSingleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.moreModelGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.moreModelSelect {
+  height: 32px !important;
+  min-width: 0 !important;
+  max-width: 172px;
+  padding: 0 32px 0 12px !important;
+  font-size: 12.5px !important;
+}
+
+.moreRefreshBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--fs-border-color, var(--dsw-alias-border-l2));
+  border-radius: var(--fs-icon-btn-radius, 50%);
+  background: transparent;
+  color: var(--fs-icon-btn-color, var(--dsw-alias-label-secondary));
+  cursor: pointer;
+}
+
+.moreRefreshBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.moreInlineStats {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.moreStatLabel {
+  font-size: 11.5px;
+  color: var(--fs-text-tertiary, var(--dsw-alias-label-tertiary));
+}
+
+.moreStatInlineVal {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fs-text-primary, var(--dsw-alias-label-primary));
+  font-variant-numeric: tabular-nums;
 }
 
 /* 面板展开时的透明遮罩：占满输入卡以外的整个视口，点空白即收起 */
@@ -893,9 +959,9 @@
   box-sizing: border-box;
   margin-top: 8px;
   padding: 10px;
-  border-radius: 20px;
-  background-color: var(--dsw-alias-bg-base);
-  box-shadow: 0 8px 32px rgba(15, 23, 42, 0.16);
+  border-radius: var(--fs-panel-radius, 20px);
+  background-color: var(--fs-panel-bg, var(--dsw-alias-bg-base));
+  box-shadow: var(--fs-shadow-panel, 0 8px 32px rgba(15, 23, 42, 0.16));
   animation: attachPanelIn 0.16s ease-out;
   /* 盖在 panelMask 之上：mask 是 fixed z-index:1 的全屏透明遮罩（点空白收起），
      漏掉这两条时卡片被压在 mask 下面，点击全部落在 mask 上 = 点了就收、选择器永不弹出 */

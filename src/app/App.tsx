@@ -17,7 +17,9 @@ import { SessionView } from '../components/session/SessionView.js'
 import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
+import { AccountSwitcherModal } from '../components/settings/AccountSwitcherModal.js'
 import { DisclaimerModal } from '../components/settings/DisclaimerModal.js'
+import { syncCurrentAccountMeta } from '../services/accounts.js'
 import { Toast } from '../components/base/Toast.js'
 import { UpdateModal } from '../components/base/UpdateModal.js'
 import { showToast } from '../components/base/toastState.js'
@@ -28,12 +30,20 @@ import { stopReadAloud } from '../services/speech/readAloud.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider, useMobileSider } from '../components/sider/mobileSiderState.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
+import { initThemeStudio } from '../features/theme/apply.js'
 import styles from './App.module.css'
 
 export const App = () => {
   const t = useTranslate()
   const isMobile = useIsMobile()
   const locale = useSettings((state) => state.locale)
+  const nickname = useSettings((state) => state.nickname)
+  const userAvatar = useSettings((state) => state.userAvatar)
+  const apiKey = useSettings((state) => state.apiKey)
+
+  useEffect(() => {
+    syncCurrentAccountMeta({ nickname, avatar: userAvatar, hasKey: Boolean(apiKey) })
+  }, [nickname, userAvatar, apiKey])
   // 移动端侧边栏以独立抽屉管理开合状态
   const siderCollapsed = useSettings((state) => state.siderCollapsed) && !isMobile
   const ready = useChatStore((state) => state.ready)
@@ -208,6 +218,7 @@ export const App = () => {
   useEffect(closeMobileSider, [activeId, isMobile])
 
   useEffect(() => {
+    initThemeStudio()
     void initChat()
     // 官方 App 风格：首屏不弹设置，未配 Key 由欢迎页引导卡提示；发送时仍会兜底弹出。
   }, [])
@@ -224,7 +235,7 @@ export const App = () => {
 
   return (
     <>
-      <div ref={frameRef} className={styles.frame}>
+      <div ref={frameRef} className={styles.frame} data-fs-area="app-frame">
         {isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />}
         <main
           className={clsx(styles.main, isMobile && styles.pushable, mobileSiderOpen && styles.pushOpen)}
@@ -242,7 +253,7 @@ export const App = () => {
               </Button>
             </div>
           ) : null}
-          <div className={styles.content}>
+          <div className={styles.content} data-fs-area="chat-viewport">
             {siderCollapsed ? <CollapsedSider /> : null}
             {!ready || (activeId !== null && !session) ? (
               <div className={styles.loadingView}>
@@ -284,6 +295,7 @@ export const App = () => {
         <SearchPanel />
       </div>
       <SettingsDialog />
+      <AccountSwitcherModal />
       <DisclaimerModal />
       <UpdateModal />
       <Toast />

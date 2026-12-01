@@ -63,7 +63,7 @@ export const UserMessage = memo(function UserMessage({
   }
 
   return (
-    <div className={clsx(styles.container, isFirst && styles.isFirst)}>
+    <div className={clsx(styles.container, isFirst && styles.isFirst)} data-fs-area="msg-user">
       <div className={styles.body}>
         <div className={styles.content}>
           {message.files.length > 0 ? (
@@ -117,8 +117,12 @@ export const UserMessage = memo(function UserMessage({
             </div>
           ) : (
             <>
-              {message.content ? <div className={styles.bubble}>{message.content}</div> : null}
-              <div className={styles.bottom}>
+              {message.content ? (
+                <div className={styles.bubble} data-fs-area="msg-user-bubble">
+                  {message.content}
+                </div>
+              ) : null}
+              <div className={styles.bottom} data-fs-area="msg-user-actions">
                 <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
                   {message.content ? <CopyButton text={message.content} /> : null}
                   <IconButton

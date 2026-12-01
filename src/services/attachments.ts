@@ -3,6 +3,7 @@ import type { LinkedMessage, TranslationMessage } from '../i18n/index.js'
 import { uploadFile } from './api/client.js'
 import { classifyApiError, getUploadErrorInfo, isRetryableApiError } from './api/errors.js'
 import type { FilePurpose } from './api/types.js'
+import { useSettings } from './settings.js'
 import { ACCEPT_FILE_EXTS } from './uploadExts.js'
 import { normalizeImage } from './imageTranscode.js'
 
@@ -175,6 +176,11 @@ export const uploadAttachment = (
   name: string,
   isImage: boolean
 ): Promise<string> => {
+  if (useSettings.getState().apiFormat === 'openai') {
+    const localId = `local:${id}`
+    setTask(id, { status: 'done', serverId: localId })
+    return Promise.resolve(localId)
+  }
   const current = pending.get(id)
   if (current) {
     return current.promise

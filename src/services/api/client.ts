@@ -1,6 +1,6 @@
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { readMessageEvent } from './parseEvent.js'
-import { absorbModelsPayload } from './modelLimits.js'
+import { fetchModelsPayload, getApiOrigin, requestWithCorsFallback } from './provider.js'
 import { readServerSentEvents } from './sse.js'
 import type {
   ApiErrorBody,
@@ -10,10 +10,9 @@ import type {
   MessageStreamEvent,
 } from './types.js'
 
-/** 构建期 API 地址，默认 https://api.deepseek.com；本地开发支持开发服务器代理 */
+/** 默认编译期 API 地址（兜底），实际优先读取运行时设置的 apiOrigin */
 export const API_ORIGIN = __API_ORIGIN__
-/** Anthropic 兼容接口的前缀 */
-const ANTHROPIC_BASE_URL = `${API_ORIGIN}/anthropic/v1`
+const anthropicBaseUrl = () => `${getApiOrigin()}/anthropic/v1`
 /** 引用 Files API 上传的图片、调用 Anthropic 兼容 Files API 时必须携带 */
 const FILES_BETA = 'files-api-2025-04-14'
 
@@ -68,15 +67,7 @@ const readErrorResponse = async (
 }
 
 export const request = async (url: string, init: RequestInit): Promise<Response> => {
-  let response: Response
-  try {
-    response = await fetch(url, init)
-  } catch (error) {
-    if (init.signal?.aborted) {
-      throw error
-    }
-    throw new ApiError('network', error instanceof Error ? error.message : String(error))
-  }
+  const response = await requestWithCorsFallback(url, init)
   if (!response.ok) {
     throw await readErrorResponse(response)
   }
@@ -90,14 +81,13 @@ const anthropicHeaders = (apiKey: string, beta: boolean): Record<string, string>
   ...(beta ? { 'anthropic-beta': FILES_BETA } : {}),
 })
 
-/** 用 GET /models 校验 API Key（不产生费用）；顺手记下服务端声明的窗口大小 */
-export const verifyApiKey = async (apiKey: string, signal?: AbortSignal): Promise<void> => {
-  const response = await request(`${API_ORIGIN}/models`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${apiKey}` },
-    signal,
-  })
-  absorbModelsPayload(await response.json().catch(() => null))
+/** 用 GET /v1/models（或 /models）校验 API Key（不产生费用）；顺手记下服务端声明的窗口大小 */
+export const verifyApiKey = async (
+  apiKey: string,
+  signal?: AbortSignal,
+  originOverride?: string
+): Promise<void> => {
+  await fetchModelsPayload(apiKey, originOverride ?? getApiOrigin(), signal)
 }
 
 /**
@@ -115,7 +105,7 @@ export const uploadFile = async (
     form.append('purpose', purpose)
   }
   form.append('file', file)
-  const response = await request(`${ANTHROPIC_BASE_URL}/files`, {
+  const response = await request(`${anthropicBaseUrl()}/files`, {
     method: 'POST',
     headers: anthropicHeaders(apiKey, true),
     body: form,
@@ -126,7 +116,7 @@ export const uploadFile = async (
 
 /** DELETE /anthropic/v1/files/{file_id} */
 export const deleteFile = async (apiKey: string, fileId: string): Promise<void> => {
-  await request(`${ANTHROPIC_BASE_URL}/files/${encodeURIComponent(fileId)}`, {
+  await request(`${anthropicBaseUrl()}/files/${encodeURIComponent(fileId)}`, {
     method: 'DELETE',
     headers: anthropicHeaders(apiKey, true),
   })
@@ -148,7 +138,7 @@ export const completeMessage = async (
   body: CreateMessageRequest,
   signal: AbortSignal
 ): Promise<string> => {
-  const response = await request(`${ANTHROPIC_BASE_URL}/messages`, {
+  const response = await request(`${anthropicBaseUrl()}/messages`, {
     method: 'POST',
     headers: {
       ...anthropicHeaders(apiKey, false),
@@ -181,7 +171,7 @@ export async function* streamMessage(
   body: CreateMessageRequest,
   signal: AbortSignal
 ): AsyncGenerator<MessageStreamEvent> {
-  const response = await request(`${ANTHROPIC_BASE_URL}/messages`, {
+  const response = await request(`${anthropicBaseUrl()}/messages`, {
     method: 'POST',
     headers: {
       ...anthropicHeaders(apiKey, hasFile(body)),

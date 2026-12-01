@@ -1,5 +1,6 @@
-import { API_ORIGIN, request } from './client.js'
-import { absorbModelsPayload } from './modelLimits.js'
+import { create } from 'zustand'
+import { setModel, useSettings } from '../settings.js'
+import { fetchModelsPayload, getApiOrigin } from './provider.js'
 
 
 /**
@@ -29,7 +30,7 @@ const humanize = (id: string) =>
     .replace(/-/g, ' ')
     .replace(/\b([a-z])/g, (m) => m.toUpperCase())
 
-type Cached = { at: number; models: ModelOption[] }
+type Cached = { at: number; origin?: string; models: ModelOption[] }
 
 const readCache = (): Cached | null => {
   try {
@@ -47,9 +48,9 @@ const readCache = (): Cached | null => {
   }
 }
 
-const writeCache = (models: ModelOption[]) => {
+const writeCache = (origin: string, models: ModelOption[]) => {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), models }))
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), origin, models }))
   } catch {
     // 存不下就只在本次运行内生效
   }
@@ -58,23 +59,27 @@ const writeCache = (models: ModelOption[]) => {
 /** 已缓存的模型（可能为空，调用方需回落） */
 export const cachedModels = (): ModelOption[] => {
   const cache = readCache()
+  const origin = getApiOrigin()
+  if (cache && cache.origin && cache.origin !== origin) {
+    return []
+  }
   return cache && Date.now() - cache.at < CACHE_TTL ? cache.models : []
 }
 
-/** 拉取模型清单；force 时忽略缓存。失败抛错由调用方回落。 */export const fetchModels = async (apiKey: string, force = false): Promise<ModelOption[]> => {
+/** 拉取模型清单；force 时忽略缓存。失败抛错由调用方回落。 */
+export const fetchModels = async (
+  apiKey: string,
+  force = false,
+  originOverride?: string
+): Promise<ModelOption[]> => {
+  const origin = getApiOrigin(originOverride)
   if (!force) {
     const cached = cachedModels()
     if (cached.length > 0) {
       return cached
     }
   }
-  const response = await request(`${API_ORIGIN}/models`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${apiKey}` },
-  })
-  const payload: unknown = await response.json().catch(() => null)
-  // 顺手收下服务端声明的窗口大小：context_window / max_output_tokens 是权威预算
-  absorbModelsPayload(payload)
+  const payload = await fetchModelsPayload(apiKey, origin)
   const data =
     typeof payload === 'object' && payload !== null && Array.isArray((payload as { data?: unknown }).data)
       ? ((payload as { data: unknown[] }).data as unknown[])
@@ -91,7 +96,50 @@ export const cachedModels = (): ModelOption[] => {
     models.push({ id, label: humanize(id) })
   }
   if (models.length > 0) {
-    writeCache(models)
+    writeCache(origin, models)
   }
   return models
+}
+
+const initialCached = cachedModels()
+
+export const useModelList = create<{
+  models: ModelOption[]
+  loading: boolean
+  origin: string
+}>(() => ({
+  models: initialCached.length > 0 ? initialCached : BUILTIN_MODELS,
+  loading: false,
+  origin: getApiOrigin(),
+}))
+
+/** 热加载当前配置渠道的模型列表；若当前选中模型不在新列表中，自动切换到首项 */
+export const refreshModels = async (
+  apiKey?: string | null,
+  force = false,
+  originOverride?: string
+): Promise<ModelOption[]> => {
+  const state = useSettings.getState()
+  const key = apiKey ?? state.apiKey
+  const origin = getApiOrigin(originOverride ?? state.apiOrigin)
+  if (!key) {
+    useModelList.setState({ models: BUILTIN_MODELS, loading: false, origin })
+    return BUILTIN_MODELS
+  }
+  useModelList.setState({ loading: true, origin })
+  try {
+    const list = await fetchModels(key, force, origin)
+    const next = list.length > 0 ? list : BUILTIN_MODELS
+    useModelList.setState({ models: next, loading: false, origin })
+    const currentModel = useSettings.getState().model
+    if (list.length > 0 && !list.some((item) => item.id === currentModel)) {
+      setModel(list[0].id)
+    }
+    return next
+  } catch {
+    const fallback = cachedModels()
+    const next = fallback.length > 0 ? fallback : BUILTIN_MODELS
+    useModelList.setState({ models: next, loading: false, origin })
+    return next
+  }
 }

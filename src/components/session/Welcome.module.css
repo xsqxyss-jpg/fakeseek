@@ -55,9 +55,9 @@
   max-width: 480px;
   margin-bottom: 20px;
   padding: 16px 20px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 16px;
-  background-color: var(--dsw-alias-bg-base);
+  border: 1px solid var(--fs-border-color, var(--dsw-alias-border-l2));
+  border-radius: var(--fs-card-radius, 16px);
+  background-color: var(--fs-card-bg, var(--dsw-alias-bg-base));
   text-align: center;
 }
 

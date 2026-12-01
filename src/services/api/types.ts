@@ -185,10 +185,56 @@ export type CreateMessageRequest = {
   max_tokens?: number
   system: string
   messages: MessageParam[]
-  thinking: { type: 'enabled' | 'disabled' }
-  tools: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
-  safety_check: { level: 'high' }
+  thinking?: { type: 'enabled' | 'disabled' }
+  tools?: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
+  safety_check?: { level: 'high' }
   title?: { enabled: boolean }
+}
+
+// ---------- OpenAI 兼容协议与客户端工具 ----------
+
+export type OpenAIToolDefinition = {
+  type: 'function'
+  function: {
+    name: string
+    description: string
+    parameters: Record<string, unknown>
+  }
+}
+
+export type OpenAIToolCall = {
+  id: string
+  type: 'function'
+  function: {
+    name: string
+    arguments: string
+  }
+}
+
+export type OpenAIContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
+export type OpenAIMessageParam =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | OpenAIContentPart[] }
+  | {
+      role: 'assistant'
+      content: string | null
+      tool_calls?: OpenAIToolCall[]
+    }
+  | { role: 'tool'; tool_call_id: string; content: string }
+
+export type OpenAIChatRequest = {
+  model: ChatModel
+  messages: OpenAIMessageParam[]
+  max_tokens?: number
+  stream?: boolean
+  stream_options?: { include_usage: boolean }
+  tools?: OpenAIToolDefinition[]
+  tool_choice?: 'auto' | 'none'
+  /** 部分 OpenAI 兼容端点（如 DeepSeek）支持关闭/开启思考 */
+  thinking?: { type: 'enabled' | 'disabled' }
 }
 
 // ---------- 响应：流式事件 ----------

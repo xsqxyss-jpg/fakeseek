@@ -71,6 +71,7 @@ export const SessionItem = memo(function SessionItem({
   return (
     <div
       className={clsx(styles.item, active && styles.active)}
+      data-fs-area="sider-item"
       onClick={() => {
         selectSession(session.id)
         closeMobileSider()

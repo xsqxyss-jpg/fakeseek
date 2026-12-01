@@ -15,12 +15,10 @@ const STORE_KEY = 'chat-demo:model-limits'
 const MAX_OUTPUT_FALLBACK = 8192
 
 /**
- * 单条回复的输出上限，一律不超过这个值。
- * 模型声明的 384K 输出是「极限」，聊天用不满；而 max_tokens 会计入上下文窗口，
- * 报得越大留给输入的位置越少——实测有部署把整轮卡在 32768，报个大输出上限会直接把输入挤死。
- * 8K 输出约 6000 汉字，够任何一次正常回答。
+ * 单条回复的输出上限：不再压死在 8192，避免深度思考或整段主题/HTML 生成被提前截断；
+ * 若服务端在 /models 中声明了更小的 max_output_tokens，仍以服务端声明为准。
  */
-const MAX_OUTPUT_CAP = 8192
+const MAX_OUTPUT_CAP = 65536
 
 type ModelLimit = {
   /** GET /models 声明的上下文窗口 */

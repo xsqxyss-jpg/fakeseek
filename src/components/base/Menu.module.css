@@ -8,8 +8,8 @@
   box-sizing: border-box;
   min-width: 124px;
   padding: 4px;
-  border-radius: 12px;
-  background-color: var(--dsw-specific-menu);
+  border-radius: var(--fs-card-radius, 12px);
+  background-color: var(--fs-menu-bg, var(--fs-panel-bg, var(--dsw-specific-menu)));
   box-shadow:
     0 0 1px rgba(0, 0, 0, 0.2),
     0 0 4px rgba(0, 0, 0, 0.02),

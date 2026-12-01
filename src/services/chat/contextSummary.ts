@@ -1,6 +1,8 @@
 import { completeMessage } from '../api/client.js'
 import { maxOutputFor } from '../api/modelLimits.js'
+import { completeOpenAIMessage, getApiOrigin } from '../api/provider.js'
 import type { ChatModel } from '../api/types.js'
+import { useSettings } from '../settings.js'
 import { getContextRounds } from './reply.js'
 import type { Message } from './types.js'
 
@@ -80,20 +82,32 @@ export const ensureContextSummary = async (
     const prompt = state.text
       ? `已有摘要：\n${state.text}\n\n新增对话：\n${clip(fresh, 12000)}\n\n请把新增对话合并进已有摘要，输出更新后的完整摘要（600字以内）。`
       : `对话记录：\n${clip(fresh, 12000)}\n\n请输出这段对话的要点摘要（600字以内）。`
-    const text = await completeMessage(
-      apiKey,
-      {
-        model,
-        // 摘要请求同样显式给出输出上限，别让服务端按默认值猜
-        max_tokens: maxOutputFor(model),
-        system: SUMMARY_SYSTEM,
-        messages: [{ role: 'user', content: prompt }],
-        thinking: { type: 'disabled' },
-        tools: [],
-        safety_check: { level: 'high' },
-      },
-      signal
-    )
+    const text =
+      useSettings.getState().apiFormat === 'anthropic'
+        ? await completeMessage(
+            apiKey,
+            {
+              model,
+              // 摘要请求同样显式给出输出上限，别让服务端按默认值猜
+              max_tokens: maxOutputFor(model),
+              system: SUMMARY_SYSTEM,
+              messages: [{ role: 'user', content: prompt }],
+            },
+            signal
+          )
+        : await completeOpenAIMessage(
+            apiKey,
+            getApiOrigin(),
+            {
+              model,
+              max_tokens: maxOutputFor(model),
+              messages: [
+                { role: 'system', content: SUMMARY_SYSTEM },
+                { role: 'user', content: prompt },
+              ],
+            },
+            signal
+          )
     if (text) {
       state.text = clip(text, 2000)
       state.covered = droppedCount

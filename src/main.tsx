@@ -1,3 +1,6 @@
+// Must run first to install per-account localStorage/IndexedDB isolation before stores initialize
+import './services/accounts.js'
+
 // Polyfills for older WebViews (ES2022+)
 if (typeof Object.hasOwn !== 'function') {
   Object.defineProperty(Object, 'hasOwn', {

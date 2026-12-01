@@ -1,12 +1,40 @@
 import { create } from 'zustand'
 import { createId } from '../../utils/id.js'
 import { ApiError, streamMessage } from '../api/client.js'
+import { getApiOrigin, streamOpenAIChat } from '../api/provider.js'
 import {
   dropContextSummary,
   ensureContextSummary,
   resetContextSummaries,
 } from './contextSummary.js'
-import type { ChatModel, CreateMessageRequest } from '../api/types.js'
+import type {
+  ChatModel,
+  OpenAIMessageParam,
+  OpenAIToolCall,
+  OpenAIToolDefinition,
+} from '../api/types.js'
+import { isDeepSeekSearchConfigured, runWebSearch, WEB_SEARCH_TOOL } from '../search/index.js'
+import {
+  APPLY_THEME_TOOL,
+  applyThemeSnapshot,
+  bindThemeWorkshopSession,
+  restoreDefaultTheme,
+  SWITCH_THEME_VERSION_TOOL,
+  switchThemeVersion,
+  useThemeStudio,
+} from '../../features/theme/apply.js'
+import {
+  getActiveTemplatePromptGuide,
+  LIST_RENDER_TEMPLATES_TOOL,
+  SAVE_RENDER_TEMPLATE_TOOL,
+  setRegexRules,
+  TOGGLE_RENDER_TEMPLATE_TOOL,
+  upsertRenderTemplate,
+  useRegexHooks,
+} from '../markdown/regexHooks.js'
+import { CHAT_CONTENT_RENDER_GUIDE } from '../../features/theme/tokens.js'
+import { getChatThemeAddendum, getWorkshopSystemPrompt } from '../../features/theme/workshop.js'
+import { translate } from '../../i18n/index.js'
 import {
   extractFileIds,
   getContextOverflow,
@@ -42,6 +70,7 @@ import {
   fileBlockKey,
   getContextRounds,
   settleReply,
+  toOpenAIMessages,
   toRequestMessages,
   type FileBlockLocation,
 } from './reply.js'
@@ -81,8 +110,6 @@ const effectiveSystemPrompt = () =>
   useSettings.getState().systemPrompt ?? DEFAULT_SYSTEM_PROMPT
 /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
 const SESSION_CACHE_LIMIT = 5
-/** 安全审核固定开启，所有请求都走扩展模式 */
-const SAFETY_CHECK = { level: 'high' } as const
 /** 服务端判定 file_id 失效后，重新补传并重发的最多次数（不含首次请求） */
 const FILE_RETRY_LIMIT = 2
 /** 逐个摘掉被拒图片后重发的次数上限；历史图片可能有多张不可用 */
@@ -91,17 +118,8 @@ const IMAGE_SKIP_LIMIT = 8
 const CONTEXT_TRIM_LIMIT = 8
 /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
 const FILE_RETRY_BASE_DELAY = 1000
-
-/** 阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。 */
-const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
-  const tools: CreateMessageRequest['tools'] = [
-    { type: 'deepseek_read_url', name: 'deepseek_read_url' },
-  ]
-  if (search) {
-    tools.push({ type: 'deepseek_web_search', name: 'deepseek_web_search' })
-  }
-  return tools
-}
+/** 单轮客户端工具（搜索 / 换肤）最大往返次数 */
+const MAX_TOOL_ROUNDS = 4
 
 /** 允许自动补标题的请求；手动重命名后取消本轮标题写入，包含主动清空标题的情况。 */
 const titleRequests = new Set<AbortController>()
@@ -118,6 +136,8 @@ type ChatState = {
   sessionSaveErrors: Record<string, boolean>
   /** null 表示新对话（欢迎页） */
   activeId: string | null
+  /** 进入创意工坊前所在普通会话，点工坊返回按钮恢复 */
+  returnSessionId: string | null
   /** 正在生成回复的会话 */
   streaming: Record<string, AbortController>
 }
@@ -131,6 +151,7 @@ export const useChatStore = create<ChatState>(() => ({
   sessionLoadErrors: {},
   sessionSaveErrors: {},
   activeId: null,
+  returnSessionId: null,
   streaming: {},
 }))
 
@@ -150,7 +171,10 @@ const getStreamController = (id: string) => {
 }
 
 const sameSummary = (a: SessionSummary, b: SessionSummary) =>
-  a.title === b.title && a.createdAt === b.createdAt && a.updatedAt === b.updatedAt
+  a.title === b.title &&
+  a.kind === b.kind &&
+  a.createdAt === b.createdAt &&
+  a.updatedAt === b.updatedAt
 
 const sessionAccess = new Map<string, number>()
 const unsavedSessions = new Set<string>()
@@ -549,6 +573,104 @@ export const newChat = () => {
   if (!get().importingHistory) {
     set({ activeId: null })
     trimSessionCache()
+  }
+}
+
+/** 打开或新建「创意工坊」专属会话（1:1 绑定皮肤，不污染普通会话侧栏） */
+export const openWorkshopSession = (themeId?: string, createNew = false) => {
+  if (get().importingHistory || !get().ready) {
+    return
+  }
+  const { activeId, sessions } = get()
+  const currentSession = activeId ? sessions.find((s) => s.id === activeId) : undefined
+  if (currentSession?.kind !== 'workshop') {
+    set({ returnSessionId: activeId })
+  }
+
+  if (createNew) {
+    restoreDefaultTheme()
+    const now = Date.now()
+    const session: Session = {
+      id: createId(),
+      title: translate('themeNewSkinOption'),
+      kind: 'workshop',
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      rootMessageId: null,
+    }
+    touchSession(session.id)
+    set((state) => ({
+      sessions: [toSessionSummary(session), ...state.sessions],
+      sessionCache: { ...state.sessionCache, [session.id]: session },
+      activeId: session.id,
+    }))
+    persist(session.id)
+    trimSessionCache()
+    return
+  }
+
+  const studio = useThemeStudio.getState()
+  const targetThemeId = themeId ?? studio.activeId
+  if (themeId) {
+    switchThemeVersion(themeId)
+  }
+  const targetSnap = useThemeStudio.getState().versions.find((v) => v.id === targetThemeId)
+  const boundId = targetSnap?.workshopSessionId
+  if (boundId && sessions.some((s) => s.id === boundId && s.kind === 'workshop')) {
+    selectSession(boundId)
+    return
+  }
+  if (!themeId) {
+    const anyExisting = sessions.find((session) => session.kind === 'workshop')
+    if (anyExisting) {
+      selectSession(anyExisting.id)
+      return
+    }
+  }
+
+  const now = Date.now()
+  const titleSuffix =
+    targetSnap && targetSnap.id !== 'default' ? ` · ${targetSnap.name}` : ''
+  const session: Session = {
+    id: createId(),
+    title: `${translate('themeWorkshopTitle')}${titleSuffix}`,
+    kind: 'workshop',
+    createdAt: now,
+    updatedAt: now,
+    messages: [],
+    rootMessageId: null,
+  }
+  if (targetSnap && targetSnap.id !== 'default') {
+    bindThemeWorkshopSession(targetSnap.id, session.id)
+  }
+  touchSession(session.id)
+  set((state) => ({
+    sessions: [toSessionSummary(session), ...state.sessions],
+    sessionCache: { ...state.sessionCache, [session.id]: session },
+    activeId: session.id,
+  }))
+  persist(session.id)
+  trimSessionCache()
+}
+
+/** 退出创意工坊，回到进入前的普通会话（或最近普通会话/欢迎页） */
+export const exitWorkshopSession = () => {
+  const { returnSessionId, sessions } = get()
+  if (
+    returnSessionId &&
+    sessions.some((s) => s.id === returnSessionId && s.kind !== 'workshop')
+  ) {
+    set({ returnSessionId: null })
+    selectSession(returnSessionId)
+    return
+  }
+  const fallbackNormal = sessions.find((s) => s.kind !== 'workshop')
+  set({ returnSessionId: null })
+  if (fallbackNormal) {
+    selectSession(fallbackNormal.id)
+  } else {
+    newChat()
   }
 }
 
@@ -1175,8 +1297,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               )
             )
           : undefined
+        const { apiFormat, allowChatThemeTools } = useSettings.getState()
+        const isWorkshop = getSession(sessionId)?.kind === 'workshop'
+        // 工坊会话已由 systemPrompt 单真值注入当前生效 CSS/layout，历史仅保留最近 2 轮防上下文爆炸
+        const effectiveHistory = isWorkshop ? prepared.history.slice(-4) : prepared.history
         const messages = toRequestMessages(
-          prepared.history,
+          effectiveHistory,
           prepared.question,
           prepared.prefix,
           initial.thinking ?? false,
@@ -1187,40 +1313,311 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           trimFactor,
           historyTokenBudget
         )
-        const events = streamMessage(
-          useSettings.getState().apiKey ?? '',
-          {
-            model,
-            max_tokens: maxTokens,
-            system: effectiveSystemPrompt(),
-            messages,
-            thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
-            safety_check: SAFETY_CHECK,
-            tools: serverTools(initial.search ?? false),
-            ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
-          },
-          controller.signal
-        )
+        const systemPrompt = isWorkshop
+          ? getWorkshopSystemPrompt()
+          : `${effectiveSystemPrompt()}${CHAT_CONTENT_RENDER_GUIDE}${getActiveTemplatePromptGuide()}${allowChatThemeTools ? getChatThemeAddendum() : ''}`
         const blockIndexes = new Map<number, number>()
-        for await (const event of events) {
-          receivedContent ||= event.type === 'content_block_start'
+
+        if (apiFormat === 'anthropic') {
+          // ① 已移除 safety_check 与 DeepSeek 扩展 tools，回归裸调，解除单条 32K 限制
+          const events = streamMessage(
+            useSettings.getState().apiKey ?? '',
+            {
+              model,
+              max_tokens: maxTokens,
+              system: systemPrompt,
+              messages,
+              thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
+              ...(titleRequests.has(controller) && !isWorkshop ? { title: { enabled: true } } : {}),
+            },
+            controller.signal
+          )
+          for await (const event of events) {
+            receivedContent ||= event.type === 'content_block_start'
+            if (
+              event.type === 'message_delta' &&
+              (event.delta.stop_reason === 'end_turn' || event.delta.stop_reason === 'max_tokens') &&
+              event.delta.title?.trim() &&
+              titleRequests.has(controller) &&
+              !controller.signal.aborted &&
+              !get().importingHistory
+            ) {
+              const title = event.delta.title.trim()
+              updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
+              titleRequests.delete(controller)
+            }
+            reply = applyEvent(reply, event, Date.now(), blockIndexes)
+            if (document.visibilityState === 'hidden') {
+              flush()
+            } else {
+              frame ||= requestAnimationFrame(flush)
+            }
+          }
+        } else {
+          // ②③④ OpenAI 兼容协议 + 独立搜索 + 双轨换肤工具往返
+          const attachmentsById = new Map<string, FileAttachment>()
+          for (const msg of [...prepared.history, prepared.question]) {
+            if (msg.role === 'user') {
+              for (const file of msg.files) {
+                attachmentsById.set(file.id, file)
+              }
+            }
+          }
+          const openAIMessages: OpenAIMessageParam[] = await toOpenAIMessages(
+            systemPrompt,
+            messages,
+            attachmentsById,
+            async (id) =>
+              pendingFiles.get(sessionId)?.find((item) => item.id === id)?.blob ??
+              (await db.loadFile(id))
+          )
+          const clientTools: OpenAIToolDefinition[] = []
+          if (isWorkshop || allowChatThemeTools) {
+            clientTools.push(APPLY_THEME_TOOL, SWITCH_THEME_VERSION_TOOL)
+          }
+          if (!isWorkshop) {
+            clientTools.push(
+              SAVE_RENDER_TEMPLATE_TOOL,
+              LIST_RENDER_TEMPLATES_TOOL,
+              TOGGLE_RENDER_TEMPLATE_TOOL
+            )
+          }
+          if (initial.search && isDeepSeekSearchConfigured()) {
+            clientTools.push(WEB_SEARCH_TOOL)
+          }
+          const origin = getApiOrigin()
+          const apiKey = useSettings.getState().apiKey ?? ''
+          for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+            let pendingToolCalls: OpenAIToolCall[] = []
+            let assistantText = ''
+            const stream = streamOpenAIChat(
+              apiKey,
+              origin,
+              {
+                model,
+                max_tokens: maxTokens,
+                messages: openAIMessages,
+                ...(clientTools.length > 0 ? { tools: clientTools, tool_choice: 'auto' } : {}),
+                ...(initial.thinking && origin.includes('deepseek')
+                  ? { thinking: { type: 'enabled' } }
+                  : {}),
+              },
+              controller.signal
+            )
+            for await (const item of stream) {
+              if (item.type === 'turn_end') {
+                pendingToolCalls = item.toolCalls
+                assistantText = item.text
+                continue
+              }
+              const event = item.event
+              receivedContent ||= event.type === 'content_block_start'
+              reply = applyEvent(reply, event, Date.now(), blockIndexes)
+              if (document.visibilityState === 'hidden') {
+                flush()
+              } else {
+                frame ||= requestAnimationFrame(flush)
+              }
+            }
+            if (pendingToolCalls.length === 0) {
+              break
+            }
+            openAIMessages.push({
+              role: 'assistant',
+              content: assistantText || null,
+              tool_calls: pendingToolCalls,
+            })
+            for (const call of pendingToolCalls) {
+              let args: Record<string, unknown> = {}
+              try {
+                args = JSON.parse(call.function.arguments || '{}') as Record<string, unknown>
+              } catch {
+                args = {}
+              }
+              if (call.function.name === 'web_search') {
+                const query = typeof args.query === 'string' ? args.query : ''
+                const searchRes = await runWebSearch(query, controller.signal)
+                if (searchRes.ok) {
+                  // 复用现有引用与搜索来源卡片 UI
+                  reply = {
+                    ...reply,
+                    blocks: [
+                      ...reply.blocks,
+                      {
+                        type: 'server_tool_use',
+                        id: call.id,
+                        name: 'deepseek_web_search',
+                        kind: 'search',
+                        caller: { type: 'direct' },
+                        input: { action: 'search', queries: [query] },
+                      },
+                      {
+                        type: 'web_search_tool_result',
+                        tool_use_id: call.id,
+                        kind: 'search',
+                        content: searchRes.results.map((item) => ({
+                          type: 'web_search_result',
+                          title: item.title,
+                          url: item.url,
+                          snippet: item.snippet,
+                          site_icon: null,
+                          site_name: item.siteName,
+                          encrypted_content: '',
+                          page_age: item.publishedAt,
+                        })),
+                      },
+                    ],
+                  }
+                  flush()
+                }
+                openAIMessages.push({
+                  role: 'tool',
+                  tool_call_id: call.id,
+                  content: JSON.stringify(searchRes),
+                })
+              } else if (call.function.name === 'apply_theme') {
+                const darkRaw = args.dark_mode
+                const darkMode =
+                  darkRaw === 'light' || darkRaw === 'dark' || darkRaw === 'auto'
+                    ? darkRaw
+                    : 'auto'
+                const applied = applyThemeSnapshot({
+                  name: typeof args.name === 'string' ? args.name : '自定义主题',
+                  summary: typeof args.summary === 'string' ? args.summary : undefined,
+                  css: typeof args.css === 'string' ? args.css : '',
+                  layout: args.layout,
+                  darkMode,
+                  draft: isWorkshop,
+                  workshopSessionId: isWorkshop ? sessionId : undefined,
+                })
+                if (applied.ok && applied.snapshot) {
+                  showToast({
+                    key: isWorkshop ? 'themePreviewToast' : 'themeAppliedToast',
+                    params: { name: applied.snapshot.name, version: applied.snapshot.version },
+                  })
+                }
+                openAIMessages.push({
+                  role: 'tool',
+                  tool_call_id: call.id,
+                  content: JSON.stringify(
+                    applied.ok && applied.snapshot
+                      ? {
+                          ok: true,
+                          version: applied.snapshot.version,
+                          name: applied.snapshot.name,
+                          saved: applied.snapshot.saved,
+                        }
+                      : { ok: false, error: applied.error ?? '应用失败' }
+                  ),
+                })
+              } else if (call.function.name === 'save_render_template') {
+                const savedRule = upsertRenderTemplate({
+                  name: typeof args.name === 'string' ? args.name : '自定义渲染模板',
+                  description: typeof args.description === 'string' ? args.description : undefined,
+                  tagName: typeof args.tag_name === 'string' ? args.tag_name : undefined,
+                  htmlTemplate:
+                    typeof args.html_template === 'string' ? args.html_template : undefined,
+                  promptHint: typeof args.prompt_hint === 'string' ? args.prompt_hint : undefined,
+                  enabled: true,
+                })
+                showToast({
+                  key: 'templateSavedToast',
+                  params: { name: savedRule.name },
+                })
+                openAIMessages.push({
+                  role: 'tool',
+                  tool_call_id: call.id,
+                  content: JSON.stringify({
+                    ok: true,
+                    id: savedRule.id,
+                    name: savedRule.name,
+                    tagName: savedRule.tagName,
+                  }),
+                })
+              } else if (call.function.name === 'list_render_templates') {
+                const rules = useRegexHooks.getState().rules.map((item) => ({
+                  id: item.id,
+                  name: item.name,
+                  tagName: item.tagName,
+                  enabled: item.enabled,
+                  description: item.description,
+                }))
+                openAIMessages.push({
+                  role: 'tool',
+                  tool_call_id: call.id,
+                  content: JSON.stringify({ ok: true, templates: rules }),
+                })
+              } else if (call.function.name === 'toggle_render_template') {
+                const target = typeof args.target === 'string' ? args.target.trim().toLowerCase() : ''
+                const enabled = args.enabled !== false
+                const rules = useRegexHooks.getState().rules
+                const matched = rules.find(
+                  (item) =>
+                    item.id.toLowerCase() === target ||
+                    item.name.toLowerCase().includes(target) ||
+                    (item.tagName?.toLowerCase() === target)
+                )
+                if (matched) {
+                  setRegexRules(
+                    rules.map((r) => (r.id === matched.id ? { ...r, enabled } : r))
+                  )
+                }
+                openAIMessages.push({
+                  role: 'tool',
+                  tool_call_id: call.id,
+                  content: JSON.stringify(
+                    matched
+                      ? { ok: true, id: matched.id, name: matched.name, enabled }
+                      : { ok: false, error: `未找到模板: ${target}` }
+                  ),
+                })
+              } else if (call.function.name === 'switch_theme_version') {
+                const target =
+                  typeof args.target === 'string' || typeof args.target === 'number'
+                    ? args.target
+                    : 'default'
+                const switched = switchThemeVersion(target)
+                if (switched.ok && switched.snapshot) {
+                  showToast({
+                    key: 'themeAppliedToast',
+                    params: { name: switched.snapshot.name, version: switched.snapshot.version },
+                  })
+                }
+                openAIMessages.push({
+                  role: 'tool',
+                  tool_call_id: call.id,
+                  content: JSON.stringify(
+                    switched.ok && switched.snapshot
+                      ? {
+                          ok: true,
+                          version: switched.snapshot.version,
+                          name: switched.snapshot.name,
+                        }
+                      : { ok: false, error: switched.error ?? '切换失败' }
+                  ),
+                })
+              } else {
+                openAIMessages.push({
+                  role: 'tool',
+                  tool_call_id: call.id,
+                  content: JSON.stringify({ ok: false, error: `Unknown tool: ${call.function.name}` }),
+                })
+              }
+            }
+          }
           if (
-            event.type === 'message_delta' &&
-            (event.delta.stop_reason === 'end_turn' || event.delta.stop_reason === 'max_tokens') &&
-            event.delta.title?.trim() &&
+            !isWorkshop &&
             titleRequests.has(controller) &&
             !controller.signal.aborted &&
             !get().importingHistory
           ) {
-            const title = event.delta.title.trim()
-            updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
+            const firstLine = prepared.question.content.trim().split(/\r?\n/)[0]?.slice(0, 28)
+            if (firstLine) {
+              updateSession(sessionId, (session) =>
+                session.title ? session : { ...session, title: firstLine }
+              )
+            }
             titleRequests.delete(controller)
-          }
-          reply = applyEvent(reply, event, Date.now(), blockIndexes)
-          if (document.visibilityState === 'hidden') {
-            flush()
-          } else {
-            frame ||= requestAnimationFrame(flush)
           }
         }
         reply = settleReply(reply, 'done', Date.now())
@@ -1276,28 +1673,30 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         if (attempt < CONTEXT_TRIM_LIMIT && !receivedContent) {
           const overflow = getContextOverflow(error)
           if (overflow) {
-            // 区分「单条用户输入超限（user input too long，如 32768）」与「整轮上下文超限」：
-            // 单条输入上限不能写进 learnContextLimit，否则会把模型原本的 1M 总上下文永久锁死成 32K。
             const isSingleUserInputLimit =
               error instanceof ApiError && /user\s+input\s+too\s+long/i.test(error.message)
-            if (overflow.limit && !isSingleUserInputLimit) {
-              learnContextLimit(initial.model ?? currentModel(), overflow.limit)
-            }
-            const next = trimFactor * 2
-            const exhausted = Math.floor(contextRounds / next) < 1
-            if (contextRounds > 1 && !exhausted) {
-              trimFactor = next
-              notifyContextTrimmed(overflow)
-              await waitForRetry(0, controller.signal)
-              if (controller.signal.aborted) {
-                reply = settleReply(reply, 'stopped', Date.now())
-                break
-              }
-              continue
-            }
-            if (exhausted) {
-              // 已经砍到底还是超：说明本轮提问自身过大，明确告诉用户，别默默失败
+            if (isSingleUserInputLimit) {
               notifyContextTooLarge(overflow)
+            } else {
+              if (overflow.limit) {
+                learnContextLimit(initial.model ?? currentModel(), overflow.limit)
+              }
+              const next = trimFactor * 2
+              const exhausted = Math.floor(contextRounds / next) < 1
+              if (contextRounds > 1 && !exhausted) {
+                trimFactor = next
+                notifyContextTrimmed(overflow)
+                await waitForRetry(0, controller.signal)
+                if (controller.signal.aborted) {
+                  reply = settleReply(reply, 'stopped', Date.now())
+                  break
+                }
+                continue
+              }
+              if (exhausted) {
+                // 已经砍到底还是超：说明本轮提问自身过大，明确告诉用户，别默默失败
+                notifyContextTooLarge(overflow)
+              }
             }
           }
         }

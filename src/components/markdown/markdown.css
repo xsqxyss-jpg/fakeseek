@@ -1,6 +1,12 @@
 .ds-markdown {
   font: var(--dsw-font-markdown-base);
-  color: var(--dsw-alias-label-primary);
+  font-family: var(--fs-font-family, var(--dsw-font-family));
+  color: var(--fs-text-primary, var(--dsw-alias-label-primary));
+}
+
+.ds-markdown-html-block {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 /* 壁纸模式：markdown 正文继承聊天区字色（.content 的变量规则管不到自带色的子元素） */
@@ -332,13 +338,13 @@
 }
 
 .md-code-block {
-  --dsl-code-block-banner-background-color: var(--dsw-alias-markdown-code-block-banner);
-  --dsl-code-block-border-radius: 12px;
+  --dsl-code-block-banner-background-color: var(--fs-code-banner-bg, var(--dsw-alias-markdown-code-block-banner));
+  --dsl-code-block-border-radius: var(--fs-card-radius, 12px);
   --dsl-code-block-banner-font: var(--dsw-font-xs-13);
   --dsl-code-block-content-font: var(--dsw-font-markdown-code-block);
 
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-markdown-code-block);
+  color: var(--fs-text-primary, var(--dsw-alias-label-primary));
+  background: var(--fs-code-bg, var(--dsw-alias-markdown-code-block));
   border-radius: var(--dsl-code-block-border-radius);
 }
 

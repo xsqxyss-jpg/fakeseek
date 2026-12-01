@@ -53,7 +53,13 @@ import { manualCheckUpdate } from '../base/UpdateModal.js'
 import { ApiKeyConfirm, ApiKeyField, useApiKeyEditor } from './ApiKeyField.js'
 import { AvatarSetting } from './AvatarSetting.js'
 import { FontSizeSetting } from './FontSizeSetting.js'
+import {
+  PersonalizeExtensions,
+  ProviderSettings,
+  StudioAppearanceSettings,
+} from './ProviderSettings.js'
 import { SystemPromptSetting } from './SystemPromptSetting.js'
+import { ThemeStudioBar } from '../../features/theme/ThemeStudioBar.js'
 import {
   closeSettings,
   openSettings,
@@ -63,7 +69,7 @@ import {
 } from './settingsDialogState.js'
 import styles from './Settings.module.css'
 
-const APP_VERSION = '1.0.31 (32)'
+const APP_VERSION = '1.0.32 (33)'
 
 /**
  * 设置页（官方 App 风格）：移动端全屏、桌面居中大卡片。
@@ -121,6 +127,7 @@ const SettingsContent = () => {
         className={styles.dialog}
         mainClassName={styles.dialogMain}
         titleClassName={styles.dialogTitle}
+        fsArea="settings-dialog"
         onClose={() => {
           if (!historyDelete.busy) {
             closeSettings()
@@ -131,7 +138,8 @@ const SettingsContent = () => {
           {section === 'general' ? (
             <SettingsHome onNavigate={setSettingsSection} />
           ) : section === 'data' ? (
-            <div className={styles.card}>
+            <div className={styles.card} data-fs-area="settings-card">
+              <ProviderSettings />
               <ApiKeyField editor={apiKeyEditor} />
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />
@@ -153,26 +161,36 @@ const SettingsContent = () => {
               <ApiKeyConfirm editor={apiKeyEditor} />
             </div>
           ) : section === 'appearance' ? (
-            <div className={styles.card}>
-              <ThemeSetting />
-            </div>
+            <>
+              <div className={styles.card} data-fs-area="settings-card">
+                <ThemeSetting />
+              </div>
+              <div className={styles.card} data-fs-area="settings-card">
+                <ThemeStudioBar mode="settings" onCloseSettings={closeSettings} />
+                <StudioAppearanceSettings onCloseSettings={closeSettings} />
+              </div>
+            </>
           ) : section === 'fontSize' ? (
             <FontSizeSetting />
           ) : section === 'personalize' ? (
             <>
-              <div className={styles.card}>
+              <div className={styles.card} data-fs-area="settings-card">
                 <AvatarSetting />
               </div>
-              <div className={styles.card}>
+              <div className={styles.card} data-fs-area="settings-card">
                 <SystemPromptSetting />
               </div>
               <GroupLabel>{t('settingsContextGroup')}</GroupLabel>
-              <div className={styles.card}>
+              <div className={styles.card} data-fs-area="settings-card">
                 <ContextRoundsSetting />
+              </div>
+              <GroupLabel>{t('settingsCustomGroup')}</GroupLabel>
+              <div className={styles.card} data-fs-area="settings-card">
+                <PersonalizeExtensions />
               </div>
             </>
           ) : section === 'voice' ? (
-            <div className={styles.card}>
+            <div className={styles.card} data-fs-area="settings-card">
               <TtsVoiceSetting />
             </div>
           ) : section === 'terms' ? (
@@ -208,7 +226,7 @@ const NavRow = ({
   value?: string
   onClick: () => void
 }) => (
-  <button type="button" className={styles.navRow} onClick={onClick}>
+  <button type="button" className={styles.navRow} data-fs-area="settings-nav-row" onClick={onClick}>
     <span className={styles.navRowIcon}>{icon}</span>
     <span className={styles.navRowLabel}>{label}</span>
     {value ? <span className={styles.navRowValue}>{value}</span> : null}
@@ -312,22 +330,10 @@ const SettingsHome = ({ onNavigate }: { onNavigate: (section: SettingsSection) =
       <GroupLabel>{t('settingsLinksGroup')}</GroupLabel>
       <div className={styles.card}>
         <LinkRow
-          icon={<IconDownloadOutline16 />}
-          label={t('settingsOfficialApp')}
-          description={t('settingsOfficialAppDesc')}
-          href="https://www.deepseek.com/"
-        />
-        <LinkRow
           icon={<IconLinkOutline16 />}
-          label={t('settingsOpenPlatform')}
-          description={t('settingsOpenPlatformDesc')}
-          href="https://platform.deepseek.com/"
-        />
-        <LinkRow
-          icon={<IconLinkOutline16 />}
-          label={t('settingsOpenSource')}
-          description={t('settingsOpenSourceDesc')}
-          href="https://github.com/deepseek-ai/chat-demo"
+          label={t('settingsProjectRepo')}
+          description={t('settingsProjectRepoDesc')}
+          href="https://github.com/xsqxyss-jpg/fakeseek"
         />
       </div>
       <div className={styles.card}>
@@ -383,7 +389,7 @@ const TermsContent = () => {
   )
 }
 
-/** 帮助与反馈：配 Key 三步指引 + 数据说明 */
+/** 使用教程：涵盖接口配置、创意工坊换肤与持久化 HTML 渲染模板 */
 const HelpContent = () => {
   const t = useTranslate()
   return (
@@ -393,15 +399,27 @@ const HelpContent = () => {
       </div>
       <div className={styles.card}>
         <div className={styles.helpBlock}>
-          <div className={styles.helpTitle}>{t('settingsHelpKeyTitle')}</div>
+          <div className={styles.helpTitle}>{t('tutorialApiTitle')}</div>
           <ol className={styles.helpSteps}>
-            <li>{t('settingsHelpKeyStep1')}</li>
-            <li>{t('settingsHelpKeyStep2')}</li>
-            <li>{t('settingsHelpKeyStep3')}</li>
+            <li>{t('tutorialApiStep1')}</li>
+            <li>{t('tutorialApiStep2')}</li>
+            <li>{t('tutorialApiStep3')}</li>
           </ol>
           <Button size="m" onClick={() => openSettings('data')}>
             {t('welcomeApiKeyHintAction')}
           </Button>
+        </div>
+      </div>
+      <div className={styles.card}>
+        <div className={styles.helpBlock}>
+          <div className={styles.helpTitle}>{t('tutorialThemeTitle')}</div>
+          <div className={styles.helpText}>{t('tutorialThemeText')}</div>
+        </div>
+      </div>
+      <div className={styles.card}>
+        <div className={styles.helpBlock}>
+          <div className={styles.helpTitle}>{t('tutorialTemplateTitle')}</div>
+          <div className={styles.helpText}>{t('tutorialTemplateText')}</div>
         </div>
       </div>
       <div className={styles.card}>

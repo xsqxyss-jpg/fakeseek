@@ -47,6 +47,7 @@ export const VoiceButton = ({
             recording && styles.recording,
             disabled && styles.disabled
           )}
+          data-fs-area="input-voice"
           aria-label={label}
           aria-pressed={recording}
           aria-disabled={disabled}

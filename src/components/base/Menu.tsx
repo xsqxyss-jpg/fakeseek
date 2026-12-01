@@ -38,6 +38,7 @@ export const Menu = ({
         ? createPortal(
             <div
               ref={floatingRef}
+              data-fs-area="menu-popup"
               className={styles.menu}
               style={position ?? undefined}
               role="menu"

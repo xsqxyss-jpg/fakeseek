@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  padding-bottom: 16px;
+  padding-bottom: var(--fs-msg-gap, 16px);
 
   &.isFirst {
     padding-top: 34px;
@@ -46,16 +46,43 @@
 }
 
 .bubble {
+  position: relative;
   max-width: 100%;
   box-sizing: border-box;
   padding: 10px 16px;
-  border-radius: 22px;
+  border-radius: var(--fs-user-bubble-radius, 22px);
   font-size: var(--app-font-size, 16px);
   line-height: 1.5;
-  color: var(--dsw-alias-label-primary);
-  background-color: var(--dsw-specific-bubble);
+  color: var(--fs-user-bubble-color, var(--dsw-alias-label-primary));
+  background: var(--fs-user-bubble-bg, var(--dsw-specific-bubble));
   white-space: pre-wrap;
   word-break: break-word;
+
+  &::after {
+    content: '';
+    display: var(--fs-user-tail-display, none);
+    position: absolute;
+    right: -6px;
+    bottom: 6px;
+    width: 10px;
+    height: 10px;
+    background: var(--fs-user-tail-color, var(--fs-user-bubble-bg, var(--dsw-specific-bubble)));
+    clip-path: polygon(0 0, 0 100%, 100% 70%);
+    pointer-events: none;
+  }
+}
+
+:global(body[data-fs-bubble="feed-card"]) .bubble {
+  border: 1px solid var(--fs-border-color, var(--dsw-alias-border-l2));
+  border-radius: var(--fs-user-bubble-radius, var(--fs-card-radius, 14px));
+}
+
+:global(body[data-fs-bubble="compact"]) .container {
+  padding-bottom: var(--fs-msg-gap, 8px);
+}
+
+:global(body[data-fs-bubble="compact"]) .bubble {
+  padding: 7px 12px;
 }
 
 /* 壁纸模式：用户消息也去气泡，右对齐直接落壁纸上（字色走全局自定义变量） */

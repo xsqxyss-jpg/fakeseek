@@ -1,0 +1,20 @@
+.container {
+  position: relative;
+  width: 100%;
+  background: var(--dsw-alias-bg-base);
+}
+
+.frame {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  max-height: 560px;
+  border: none;
+  background: transparent;
+}
+
+.streamingHint {
+  padding: 12px 14px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}

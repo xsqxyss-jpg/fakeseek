@@ -9,18 +9,51 @@ import type {
   Table as TableNode,
 } from 'mdast'
 import { CitationLink } from '../search/CitationLink.js'
+import { sanitizeScopedHtml } from '../../services/markdown/htmlSanitize.js'
 import { CodeBlock } from './CodeBlock.js'
 import { ImageAsLink, Link } from './Link.js'
 import { InlineMath, MathBlock } from './MathFormula.js'
 
-const Html = memo(function Html({ value }: { value: string }) {
+const HtmlBlock = memo(function HtmlBlock({
+  value,
+  scopeClass,
+}: {
+  value: string
+  scopeClass: string
+}) {
+  const clean = useMemo(() => sanitizeScopedHtml(value, scopeClass), [value, scopeClass])
+  if (!clean) {
+    return null
+  }
+  return <div className="ds-markdown-html-block" dangerouslySetInnerHTML={{ __html: clean }} />
+})
+
+const HtmlInline = memo(function HtmlInline({
+  value,
+  scopeClass,
+}: {
+  value: string
+  scopeClass: string
+}) {
   if (/^<br\s*\/?>$/i.test(value)) {
     return <br />
   }
-  return <span className="ds-markdown-html">{value}</span>
+  const clean = useMemo(() => sanitizeScopedHtml(value, scopeClass), [value, scopeClass])
+  if (!clean) {
+    return null
+  }
+  return <span className="ds-markdown-html" dangerouslySetInnerHTML={{ __html: clean }} />
 })
 
-const List = memo(function List({ node, loading }: { node: ListNode; loading: boolean }) {
+const List = memo(function List({
+  node,
+  loading,
+  scopeClass,
+}: {
+  node: ListNode
+  loading: boolean
+  scopeClass: string
+}) {
   const ListTag = node.ordered ? 'ol' : 'ul'
   return (
     <ListTag start={node.ordered ? node.start || undefined : undefined}>
@@ -34,7 +67,11 @@ const List = memo(function List({ node, loading }: { node: ListNode; loading: bo
               // □ U+25A1 / ☑ U+2611
               <span className="ds-markdown-task-checkbox">{checked ? '☑  ' : '□  '}</span>
             ) : null}
-            <MarkdownBlockContentOrDefinitionContent nodes={child.children} loading={loading} />
+            <MarkdownBlockContentOrDefinitionContent
+              nodes={child.children}
+              loading={loading}
+              scopeClass={scopeClass}
+            />
           </li>
         )
       })}
@@ -42,7 +79,13 @@ const List = memo(function List({ node, loading }: { node: ListNode; loading: bo
   )
 })
 
-const Table = memo(function Table({ node }: { node: TableNode }) {
+const Table = memo(function Table({
+  node,
+  scopeClass,
+}: {
+  node: TableNode
+  scopeClass: string
+}) {
   const columnCount = node.children[0]?.children.length
   return (
     <div className="markdown-table-wrapper">
@@ -53,7 +96,7 @@ const Table = memo(function Table({ node }: { node: TableNode }) {
               {node.children[0].children.map((cell, cellIndex) => {
                 return (
                   <th key={cellIndex}>
-                    <MarkdownPhrasingContent nodes={cell.children} />
+                    <MarkdownPhrasingContent nodes={cell.children} scopeClass={scopeClass} />
                   </th>
                 )
               })}
@@ -69,7 +112,7 @@ const Table = memo(function Table({ node }: { node: TableNode }) {
                   {row.children.map((cell, cellIndex) => {
                     return (
                       <td key={cellIndex}>
-                        <MarkdownPhrasingContent nodes={cell.children} />
+                        <MarkdownPhrasingContent nodes={cell.children} scopeClass={scopeClass} />
                       </td>
                     )
                   })}
@@ -87,24 +130,98 @@ const Table = memo(function Table({ node }: { node: TableNode }) {
   )
 })
 
+const VOID_HTML_TAGS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'source',
+  'track',
+  'wbr',
+])
+
+type GroupedPhrasing =
+  | { kind: 'node'; node: PhrasingContent }
+  | { kind: 'html_raw'; html: string }
+
+/** 将成对的内联 HTML 标签（如 <span style="...">文字</span>）合并为完整片段交由净化器渲染 */
+const groupPhrasingNodes = (nodes: PhrasingContent[]): GroupedPhrasing[] => {
+  const out: GroupedPhrasing[] = []
+  let i = 0
+  while (i < nodes.length) {
+    const cur = nodes[i]
+    if (cur.type === 'html') {
+      const openMatch = /^<([a-zA-Z][\w:-]*)(?:\s[^>]*)?>$/.exec(cur.value.trim())
+      const tag = openMatch?.[1]?.toLowerCase()
+      if (tag && !VOID_HTML_TAGS.has(tag)) {
+        let depth = 1
+        let j = i + 1
+        let onlyTextOrHtml = true
+        while (j < nodes.length && depth > 0) {
+          const item = nodes[j]
+          if (item.type === 'html') {
+            const v = item.value.trim()
+            if (new RegExp(`^<${tag}(?:\\s[^>]*)?>$`, 'i').test(v)) {
+              depth += 1
+            } else if (new RegExp(`^</${tag}\\s*>$`, 'i').test(v)) {
+              depth -= 1
+              if (depth === 0) break
+            }
+          } else if (item.type !== 'text') {
+            onlyTextOrHtml = false
+          }
+          j += 1
+        }
+        if (depth === 0 && onlyTextOrHtml) {
+          const raw = nodes
+            .slice(i, j + 1)
+            .map((item) => (item.type === 'html' || item.type === 'text' ? item.value : ''))
+            .join('')
+          out.push({ kind: 'html_raw', html: raw })
+          i = j + 1
+          continue
+        }
+      }
+    }
+    out.push({ kind: 'node', node: cur })
+    i += 1
+  }
+  return out
+}
+
 const MarkdownPhrasingContent = memo(function MarkdownPhrasingContent({
   nodes,
+  scopeClass,
 }: {
   nodes: PhrasingContent[]
+  scopeClass: string
 }) {
+  const grouped = useMemo(() => groupPhrasingNodes(nodes), [nodes])
   return (
     <>
-      {nodes.map((node, index) => {
-        return <MarkdownPhrasingContentItem key={index} node={node} />
-      })}
+      {grouped.map((entry, index) =>
+        entry.kind === 'html_raw' ? (
+          <HtmlInline key={index} value={entry.html} scopeClass={scopeClass} />
+        ) : (
+          <MarkdownPhrasingContentItem key={index} node={entry.node} scopeClass={scopeClass} />
+        )
+      )}
     </>
   )
 })
 
 const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
   node,
+  scopeClass,
 }: {
   node: PhrasingContent
+  scopeClass: string
 }) {
   switch (node.type) {
     case 'inlineMath':
@@ -114,25 +231,25 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
     case 'emphasis':
       return (
         <em>
-          <MarkdownPhrasingContent nodes={node.children} />
+          <MarkdownPhrasingContent nodes={node.children} scopeClass={scopeClass} />
         </em>
       )
     case 'image':
       return <ImageAsLink node={node} />
     case 'html':
-      return <Html value={node.value} />
+      return <HtmlInline value={node.value} scopeClass={scopeClass} />
     case 'inlineCode':
       return <code>{node.value}</code>
     case 'link':
       return (
         <Link node={node}>
-          <MarkdownPhrasingContent nodes={node.children} />
+          <MarkdownPhrasingContent nodes={node.children} scopeClass={scopeClass} />
         </Link>
       )
     case 'strong':
       return (
         <strong>
-          <MarkdownPhrasingContent nodes={node.children} />
+          <MarkdownPhrasingContent nodes={node.children} scopeClass={scopeClass} />
         </strong>
       )
     case 'text':
@@ -159,9 +276,11 @@ const MarkdownBlockContentOrDefinitionContent = memo(
   function MarkdownBlockContentOrDefinitionContent({
     nodes,
     loading,
+    scopeClass,
   }: {
     nodes: Array<BlockContent | DefinitionContent>
     loading: boolean
+    scopeClass: string
   }) {
     return nodes.map((node, index) => {
       switch (node.type) {
@@ -172,23 +291,27 @@ const MarkdownBlockContentOrDefinitionContent = memo(
         case 'blockquote':
           return (
             <blockquote key={index}>
-              <MarkdownBlockContentOrDefinitionContent nodes={node.children} loading={loading} />
+              <MarkdownBlockContentOrDefinitionContent
+                nodes={node.children}
+                loading={loading}
+                scopeClass={scopeClass}
+              />
             </blockquote>
           )
         case 'html':
-          return <Html key={index} value={node.value} />
+          return <HtmlBlock key={index} value={node.value} scopeClass={scopeClass} />
         case 'heading':
           return node.children.length === 0
             ? null
             : createElement(
                 `h${node.depth}`,
                 { key: index },
-                <MarkdownPhrasingContent nodes={node.children} />
+                <MarkdownPhrasingContent nodes={node.children} scopeClass={scopeClass} />
               )
         case 'paragraph':
           return (
             <p key={index} className="ds-markdown-paragraph">
-              <MarkdownPhrasingContent nodes={node.children} />
+              <MarkdownPhrasingContent nodes={node.children} scopeClass={scopeClass} />
             </p>
           )
         case 'code':
@@ -201,9 +324,9 @@ const MarkdownBlockContentOrDefinitionContent = memo(
             />
           )
         case 'table':
-          return <Table node={node} key={index} />
+          return <Table node={node} key={index} scopeClass={scopeClass} />
         case 'list':
-          return <List key={index} node={node} loading={loading} />
+          return <List key={index} node={node} loading={loading} scopeClass={scopeClass} />
         default:
           // 脚注与定义已在解析时换成段落
           return null
@@ -217,10 +340,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
   onUpdate,
   className,
   loading = false,
+  scopeId = 'global',
 }: {
   ast: Root
   className?: string
   loading?: boolean
+  scopeId?: string
   /**
    * layoutEffect 之后触发 -> 进行页面滚动
    */
@@ -232,16 +357,19 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
     onUpdateRef.current()
   }, [ast.children])
 
+  const scopeClass = `fs-msg-scope-${scopeId}`
+
   return useMemo(
     () => (
-      <div className={clsx('ds-markdown', className)}>
+      <div className={clsx('ds-markdown', scopeClass, className)}>
         {/* 解析器在根节点下产出块级内容。 */}
         <MarkdownBlockContentOrDefinitionContent
           nodes={ast.children as Array<BlockContent | DefinitionContent>}
           loading={loading}
+          scopeClass={scopeClass}
         />
       </div>
     ),
-    [className, ast.children, loading]
+    [className, scopeClass, ast.children, loading]
   )
 })

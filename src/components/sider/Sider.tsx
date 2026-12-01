@@ -13,7 +13,7 @@ import { IconAccountOutline20, IconPinOutline14, IconSortOutline16 } from '../ba
 import { setSiderCollapsed, useSettings } from '../../services/settings.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
 import * as db from '../../services/chat/db.js'
-import { removeSession, useChatStore } from '../../services/chat/store.js'
+import { openWorkshopSession, removeSession, useChatStore } from '../../services/chat/store.js'
 import { togglePinned, unpinSessions, usePinned } from '../../services/chat/pins.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
@@ -21,6 +21,7 @@ import { IconButton } from '../base/IconButton.js'
 import { Modal } from '../base/Modal.js'
 import { showToast } from '../base/toastState.js'
 import { openSettings } from '../settings/settingsDialogState.js'
+import { openAccountSwitcher } from '../../services/accounts.js'
 import {
   closeMobileSider,
   setSiderSearchMode,
@@ -39,6 +40,10 @@ const maskKey = (key: string) =>
 export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const t = useTranslate()
   const sessions = useChatStore((state) => state.sessions)
+  const chatSessions = useMemo(
+    () => sessions.filter((session) => session.kind !== 'workshop'),
+    [sessions]
+  )
   const activeId = useChatStore((state) => state.activeId)
   const apiKey = useSettings((state) => state.apiKey)
   const userAvatar = useSettings((state) => state.userAvatar)
@@ -58,13 +63,13 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) {
-      return sessions
+      return chatSessions
     }
-    return sessions.filter(
+    return chatSessions.filter(
       (session) =>
         session.title.toLowerCase().includes(q) || (contentHits?.has(session.id) ?? false)
     )
-  }, [sessions, query, contentHits])
+  }, [chatSessions, query, contentHits])
 
   /** 置顶优先：置顶会话单独排最前，其余按时间分组 */
   const ordered = useMemo(() => {
@@ -113,7 +118,9 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
     const timer = setTimeout(() => {
       void (async () => {
         const hits = new Set<string>()
-        for (const summary of useChatStore.getState().sessions) {
+        for (const summary of useChatStore
+          .getState()
+          .sessions.filter((s) => s.kind !== 'workshop')) {
           if (cancelled) {
             return
           }
@@ -189,8 +196,9 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   return (
     <div
       className={clsx(styles.sider, mobile && styles.mobile, searchMode && styles.searchFull)}
+      data-fs-area="sider"
     >
-      <div className={styles.searchRow}>
+      <div className={styles.searchRow} data-fs-area="sider-search-row">
         {searchMode ? (
           <IconButton
             size="m"
@@ -202,7 +210,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
             }}
           />
         ) : null}
-        <div className={styles.searchBox}>
+        <div className={styles.searchBox} data-fs-area="sider-search-box">
           <IconSearchOutline16 />
           <input
             className={styles.searchInput}
@@ -224,11 +232,11 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
           />
         )}
       </div>
-      <div className={styles.listWrap}>
+      <div className={styles.listWrap} data-fs-area="sider-list">
         <div className={styles.list}>
           {groups.map((group, index) => (
             <div key={group.key} className={styles.section}>
-              <div className={styles.sectionHeader}>
+              <div className={styles.sectionHeader} data-fs-area="sider-section-header">
                 <span>{group.label}</span>
                 {/* 官方：分组标题右侧的图标点进去是「选择对话」整页，不是就地多选 */}
                 {index === 0 ? (
@@ -262,7 +270,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
             <ContentSearchResults
               query={query}
               titleHitIds={contentHits === null ? null : new Set(
-                sessions
+                chatSessions
                   .filter((session) => session.title.toLowerCase().includes(query.trim().toLowerCase()))
                   .map((session) => session.id)
               )}
@@ -271,24 +279,50 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
           ) : null}
         </div>
       </div>
-      <div className={styles.bottom}>
+      <div className={styles.bottom} data-fs-area="sider-bottom">
+        <div className={styles.accountWrap}>
+          <button
+            type="button"
+            className={styles.accountAvatarBtn}
+            data-fs-area="sider-avatar-btn"
+            aria-label={t('accountSwitchTitle')}
+            title={t('accountSwitchTitle')}
+            onClick={() => {
+              openAccountSwitcher()
+              closeMobileSider()
+            }}
+          >
+            <span className={styles.accountAvatar}>
+              {userAvatar ? <img src={userAvatar} alt="" /> : <IconAccountOutline20 />}
+            </span>
+          </button>
+          <button
+            type="button"
+            className={styles.account}
+            data-fs-area="sider-account"
+            onClick={() => {
+              openSettings('general')
+              closeMobileSider()
+            }}
+          >
+            <span className={styles.accountName}>
+              {nickname ?? (apiKey ? maskKey(apiKey) : t('settingsAccountUnset'))}
+            </span>
+            <span className={styles.accountMore}>
+              <IconEllipsisOutline16 />
+            </span>
+          </button>
+        </div>
         <button
           type="button"
-          className={styles.account}
+          className={styles.workshopBtn}
+          data-fs-area="sider-workshop-btn"
           onClick={() => {
-            openSettings('general')
+            openWorkshopSession()
             closeMobileSider()
           }}
         >
-          <span className={styles.accountAvatar}>
-            {userAvatar ? <img src={userAvatar} alt="" /> : <IconAccountOutline20 />}
-          </span>
-          <span className={styles.accountName}>
-            {nickname ?? (apiKey ? maskKey(apiKey) : t('settingsAccountUnset'))}
-          </span>
-          <span className={styles.accountMore}>
-            <IconEllipsisOutline16 />
-          </span>
+          {t('themeWorkshopEntry')}
         </button>
       </div>
       {/* 官方「选择对话」：独立一整页盖在侧栏之上 */}
@@ -318,7 +352,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
           <div className={styles.selectList}>
             {groups.map((group) => (
               <div key={group.key} className={styles.section}>
-                <div className={styles.sectionHeader}>
+                <div className={styles.sectionHeader} data-fs-area="sider-section-header">
                   <span>{group.label}</span>
                 </div>
                 {group.sessions.map((session) => (

@@ -32,6 +32,7 @@ export const BranchSwitcher = ({
     <div
       ref={anchorRef}
       className={styles.switcher}
+      data-fs-area="branch-switcher"
       aria-label={t('messageVersions')}
       data-message-version={ids[index]}
     >

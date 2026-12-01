@@ -5,7 +5,7 @@
   flex-shrink: 0;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: var(--fs-icon-btn-radius, 50%);
   background-color: transparent;
   cursor: pointer;
   font-size: 16px;
@@ -13,12 +13,12 @@
   outline: none;
 
   &:active:not(:disabled) {
-    background-color: var(--dsw-alias-interactive-bg-hover);
+    background-color: var(--fs-icon-btn-hover-bg, var(--dsw-alias-interactive-bg-hover));
   }
 
   @media (hover: hover) {
     &:hover:not(:disabled) {
-      background-color: var(--dsw-alias-interactive-bg-hover);
+      background-color: var(--fs-icon-btn-hover-bg, var(--dsw-alias-interactive-bg-hover));
     }
   }
 
@@ -48,11 +48,11 @@
 }
 
 .tertiary {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--fs-icon-btn-color, var(--fs-text-tertiary, var(--dsw-alias-label-tertiary)));
 }
 
 .primary {
-  color: var(--dsw-alias-label-primary);
+  color: var(--fs-icon-btn-color, var(--fs-text-primary, var(--dsw-alias-label-primary)));
 }
 
 /* 壁纸模式（暗壁纸）：顶栏图标一律浅色，压过 tone 的灰阶 */

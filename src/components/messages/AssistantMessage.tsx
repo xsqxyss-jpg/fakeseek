@@ -13,6 +13,8 @@ import { Button } from '../base/Button.js'
 import { Markdown } from '../markdown/Markdown.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
+import { useThemeStudio } from '../../features/theme/apply.js'
+import { resolveThemeLayout } from '../../features/theme/layout.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
 import { CopyButton } from './CopyButton.js'
 import { ReplyArea } from './ReplyArea.js'
@@ -24,8 +26,6 @@ import {
 } from './BranchSwitcher.js'
 import { Avatar } from './Avatar.js'
 import styles from './AssistantMessage.module.css'
-
-const TOP_UP_URL = 'https://platform.deepseek.com/top_up'
 
 export const AssistantMessage = memo(function AssistantMessage({
   sessionId,
@@ -57,18 +57,23 @@ export const AssistantMessage = memo(function AssistantMessage({
   const copyText = responseText || notice?.text
   const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
   const summaryEntry = `${message.id}-summary`
+  const rawLayout = useThemeStudio(
+    (state) => state.versions.find((v) => v.id === state.activeId)?.layout
+  )
+  const { avatarPlacement } = resolveThemeLayout(rawLayout)
+  const asideAvatar = avatarPlacement === 'aside'
   return (
-    <div className={styles.message}>
-      {/* 头像只出现在第一行（思考/状态行）左侧；正文与其余内容照常顶到左边，跟没有头像时一致 */}
+    <div className={styles.message} data-fs-area="msg-assistant">
       <div className={styles.body}>
-        <div className={styles.content}>
+        {asideAvatar ? <Avatar role="assistant" /> : null}
+        <div className={styles.content} data-fs-area="msg-assistant-content">
           {refused ? null : (
             <ReplyArea
               message={message}
               view={view}
               streaming={streaming}
               hasResponse={!!responseText}
-              leading={<Avatar role="assistant" />}
+              leading={asideAvatar ? undefined : <Avatar role="assistant" />}
             />
           )}
           {answer ? (
@@ -113,25 +118,13 @@ export const AssistantMessage = memo(function AssistantMessage({
                     </button>
                   </>
                 ) : null}
-                {notice.action === 'topUp' ? (
-                  <>
-                    {' '}
-                    <a
-                      className={styles.noticeAction}
-                      href={TOP_UP_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {t('topUp')}
-                    </a>
-                  </>
-                ) : null}
               </span>
             </div>
           ) : null}
           {!streaming && !refused && view.searchResults.length > 0 ? (
             <div
               className={clsx(styles.summary, panelEntry === summaryEntry && styles.summaryActive)}
+              data-fs-area="msg-search-summary"
               onClick={() => toggleSearchPanel(summaryEntry, view.searchResults)}
             >
               <SiteThumbnails sources={view.searchResults} />
@@ -144,7 +137,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             </div>
           ) : null}
           {streaming ? null : (
-            <div className={styles.bottom}>
+            <div className={styles.bottom} data-fs-area="msg-assistant-actions">
               <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
               <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
                 {copyText ? <CopyButton text={copyText} /> : null}

@@ -3,9 +3,12 @@ import type {
   FileBlockParam,
   MessageParam,
   MessageStreamEvent,
+  OpenAIContentPart,
+  OpenAIMessageParam,
   OutputBlockStart,
   TextBlockParam,
 } from '../api/types.js'
+import { normalizeImage } from '../imageTranscode.js'
 import type {
   AssistantMessage,
   FileAttachment,
@@ -512,3 +515,89 @@ export const toRequestMessages = (
 /** 思考用时（秒），至少 1 秒 */
 export const getThinkingSeconds = (startedAt: number, endedAt: number) =>
   Math.max(1, Math.round((endedAt - startedAt) / 1000))
+
+const blobToDataUrl = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ''))
+    reader.onerror = () => reject(reader.error ?? new Error('FileReader failed'))
+    reader.readAsDataURL(blob)
+  })
+
+/** 把 Anthropic 结构消息（含附件映射）翻成标准 OpenAI Chat Completions 消息数组 */
+export const toOpenAIMessages = async (
+  systemPrompt: string,
+  messages: MessageParam[],
+  attachmentsById: Map<string, FileAttachment>,
+  loadBlob: (id: string) => Promise<Blob | undefined>
+): Promise<OpenAIMessageParam[]> => {
+  const out: OpenAIMessageParam[] = []
+  if (systemPrompt.trim()) {
+    out.push({ role: 'system', content: systemPrompt })
+  }
+  for (const msg of messages) {
+    if (msg.role === 'latest_reminder') {
+      continue
+    }
+    if (msg.role === 'assistant') {
+      const text = msg.content
+        .map((block) => (block.type === 'text' ? block.text : ''))
+        .join('')
+        .trim()
+      if (text) {
+        out.push({ role: 'assistant', content: text })
+      }
+      continue
+    }
+    if (typeof msg.content === 'string') {
+      out.push({ role: 'user', content: msg.content })
+      continue
+    }
+    const parts: OpenAIContentPart[] = []
+    for (const block of msg.content) {
+      if (block.type === 'text') {
+        if (block.text) {
+          parts.push({ type: 'text', text: block.text })
+        }
+        continue
+      }
+      const rawId = block.source.file_id.startsWith('local:')
+        ? block.source.file_id.slice(6)
+        : block.source.file_id
+      const meta = attachmentsById.get(rawId)
+      const blob = await loadBlob(rawId)
+      if (!blob || !meta) {
+        continue
+      }
+      if (meta.isImage) {
+        try {
+          const original = new File([blob], meta.name, { type: blob.type || meta.mimeType })
+          const normalized = await normalizeImage(original)
+          const dataUrl = await blobToDataUrl(normalized)
+          parts.push({ type: 'image_url', image_url: { url: dataUrl } })
+        } catch {
+          parts.push({ type: 'text', text: `[图片附件: ${meta.name}]` })
+        }
+      } else if (blob.size <= 256 * 1024) {
+        try {
+          const text = await blob.text()
+          if (!text.includes('\0')) {
+            parts.push({ type: 'text', text: `[附件 ${meta.name}]\n${text}` })
+            continue
+          }
+        } catch {
+          // 忽略非文本读取失败
+        }
+        parts.push({ type: 'text', text: `[附件: ${meta.name}]` })
+      } else {
+        parts.push({ type: 'text', text: `[附件: ${meta.name}]` })
+      }
+    }
+    if (parts.length === 1 && parts[0]?.type === 'text') {
+      out.push({ role: 'user', content: parts[0].text })
+    } else if (parts.length > 0) {
+      out.push({ role: 'user', content: parts })
+    }
+  }
+  return out
+}

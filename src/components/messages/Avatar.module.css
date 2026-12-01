@@ -21,13 +21,13 @@
   object-fit: cover;
 }
 
-/* 用户：品牌蓝底 + 白色前景字，深浅主题均由 alias token 自动切换。 */
+/* 用户：优先继承主题强调色与前景字色 */
 .user {
-  background-color: var(--dsw-alias-brand-primary);
-  color: var(--dsw-alias-label-primary-foreground);
+  background-color: var(--fs-accent-color, var(--dsw-alias-brand-primary));
+  color: var(--fs-btn-primary-color, var(--dsw-alias-label-primary-foreground));
 }
 
-/* 助手：中性对比填充 + 反色文字，深色主题下自动反转，与页面背景保持层次。 */
+/* 助手：中性对比填充 + 反色文字，可被 [data-fs-area="avatar-assistant"] 覆写 */
 .assistant {
   background-color: var(--dsw-alias-button-contrast-fill);
   color: var(--dsw-alias-label-primary-inverted);

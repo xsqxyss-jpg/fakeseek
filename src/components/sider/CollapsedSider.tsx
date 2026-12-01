@@ -9,7 +9,7 @@ import styles from './Sider.module.css'
 export const CollapsedSider = () => {
   const t = useTranslate()
   return (
-    <div className={styles.collapsed}>
+    <div className={styles.collapsed} data-fs-area="collapsed-sider">
       <div className={styles.collapsedGroup}>
         <IconButton
           size="m"

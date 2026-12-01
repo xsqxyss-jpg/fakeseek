@@ -79,7 +79,7 @@ export const ReplyArea = memo(function ReplyArea({
   const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
   const stopped = !streaming && !hasResponse
   return (
-    <div className={styles.area}>
+    <div className={styles.area} data-fs-area="msg-thinking">
       {title ? (
         <div className={styles.titleRow}>
           {leading ? <span className={styles.titleAvatar}>{leading}</span> : null}

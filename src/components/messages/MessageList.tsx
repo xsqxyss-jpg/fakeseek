@@ -145,7 +145,7 @@ export const MessageList = ({
     <ScrollToBottomContext.Provider value={scrollToBottom}>
       <div ref={isMobile ? undefined : scrollRef} className={styles.container} data-chat-scroll>
         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll} data-chat-scroll>
-          <div ref={contentRef} className={styles.column}>
+          <div ref={contentRef} className={styles.column} data-fs-area="message-list">
             {messages.map((message, index) =>
               message.role === 'user' ? (
                 <UserMessage

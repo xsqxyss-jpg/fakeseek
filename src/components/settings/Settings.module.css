@@ -577,9 +577,9 @@
 .card {
   flex-shrink: 0;
   box-sizing: border-box;
-  padding: 2px 16px;
-  border-radius: 18px;
-  background-color: var(--dsw-alias-bg-base);
+  padding: var(--fs-card-padding, 2px 16px);
+  border-radius: var(--fs-panel-radius, 18px);
+  background-color: var(--fs-card-bg, var(--dsw-alias-bg-base));
 }
 
 .navRow {

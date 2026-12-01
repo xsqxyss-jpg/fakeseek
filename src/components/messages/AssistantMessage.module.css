@@ -15,9 +15,52 @@
   min-width: 0;
 }
 
+:global(body[data-fs-avatar="aside"]) .body {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+:global(body[data-fs-avatar="aside"]) .content {
+  flex: 1;
+}
+
+:global(body[data-fs-bubble="feed-card"]) .content {
+  background: var(--fs-assistant-bubble-bg, var(--fs-card-bg, var(--dsw-alias-bg-base)));
+  border: 1px solid var(--fs-border-color, var(--dsw-alias-border-l2));
+  border-radius: var(--fs-assistant-bubble-radius, var(--fs-card-radius, 14px));
+  padding: var(--fs-assistant-bubble-padding, 12px 14px);
+}
+
+:global(body[data-fs-bubble="compact"]) .message {
+  padding-bottom: 4px;
+}
+
+:global(body[data-fs-bubble="compact"]) .content {
+  padding: var(--fs-assistant-bubble-padding, 6px 10px);
+}
+
 .content {
+  position: relative;
   min-width: 0;
   font-size: var(--app-font-size, 16px);
+  color: var(--fs-assistant-bubble-color, inherit);
+  background: var(--fs-assistant-bubble-bg, transparent);
+  border-radius: var(--fs-assistant-bubble-radius, 0px);
+  padding: var(--fs-assistant-bubble-padding, 0px);
+
+  &::after {
+    content: '';
+    display: var(--fs-assistant-tail-display, none);
+    position: absolute;
+    left: -6px;
+    bottom: 8px;
+    width: 10px;
+    height: 10px;
+    background: var(--fs-assistant-tail-color, var(--fs-assistant-bubble-bg, transparent));
+    clip-path: polygon(100% 0, 100% 100%, 0 70%);
+    pointer-events: none;
+  }
 }
 
 /* 壁纸模式：助手消息无卡片无底色，正文直接落在壁纸上（字色由用户在个性化里自定义） */

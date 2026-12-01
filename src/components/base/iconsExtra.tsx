@@ -134,11 +134,26 @@ export const GreetingMark = () => (
   <svg width="52" height="52" viewBox="0 0 52 52" aria-hidden>
     <path
       d="M26 6C14.9 6 6 13.7 6 23.2c0 5.4 2.9 10.2 7.4 13.3-.3 2.6-1.3 5-3 7 3.5-.4 6.6-1.7 9.1-3.6 2 .7 4.2 1.1 6.5 1.1 11.1 0 20-7.7 20-17.8S37.1 6 26 6Z"
-      fill="var(--dsw-alias-brand-primary)"
+      fill="var(--fs-accent-color, var(--dsw-alias-brand-primary))"
     />
-    <circle cx="18" cy="23.5" r="2.4" fill="var(--dsw-alias-label-primary-foreground)" />
-    <circle cx="26" cy="23.5" r="2.4" fill="var(--dsw-alias-label-primary-foreground)" />
-    <circle cx="34" cy="23.5" r="2.4" fill="var(--dsw-alias-label-primary-foreground)" />
+    <circle
+      cx="18"
+      cy="23.5"
+      r="2.4"
+      fill="var(--fs-btn-primary-color, var(--dsw-alias-label-primary-foreground))"
+    />
+    <circle
+      cx="26"
+      cy="23.5"
+      r="2.4"
+      fill="var(--fs-btn-primary-color, var(--dsw-alias-label-primary-foreground))"
+    />
+    <circle
+      cx="34"
+      cy="23.5"
+      r="2.4"
+      fill="var(--fs-btn-primary-color, var(--dsw-alias-label-primary-foreground))"
+    />
   </svg>
 )
 

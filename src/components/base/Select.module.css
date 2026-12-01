@@ -9,9 +9,9 @@
   height: 36px;
   padding: 0 42px 0 14px;
   border: none;
-  border-radius: 18px;
-  background: var(--dsw-specific-selector);
-  color: var(--dsw-alias-label-primary);
+  border-radius: var(--fs-btn-radius, 18px);
+  background: var(--fs-select-bg, var(--dsw-specific-selector));
+  color: var(--fs-select-color, var(--fs-text-primary, var(--dsw-alias-label-primary)));
   font: inherit;
   font-size: 14px;
   line-height: 22px;
@@ -87,9 +87,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px;
-  border-radius: 12px;
-  border: 1px solid var(--dsw-alias-border-inverted);
-  background: var(--dsw-specific-menu);
+  border-radius: var(--fs-card-radius, 12px);
+  border: 1px solid var(--fs-border-color, var(--dsw-alias-border-inverted));
+  background: var(--fs-menu-bg, var(--fs-panel-bg, var(--dsw-specific-menu)));
   box-shadow:
     0 0 1px 0 rgba(0, 0, 0, 0.2),
     0 0 4px 0 rgba(0, 0, 0, 0.02),

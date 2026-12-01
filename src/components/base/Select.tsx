@@ -43,6 +43,7 @@ export const Select = <T extends string>({
       <button
         ref={anchorRef}
         type="button"
+        data-fs-area="select-trigger"
         className={clsx(styles.trigger, open && styles.open, className)}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
@@ -63,6 +64,7 @@ export const Select = <T extends string>({
         ? createPortal(
             <div
               ref={floatingRef}
+              data-fs-area="select-dropdown"
               className={styles.menu}
               style={position ?? undefined}
               role="listbox"

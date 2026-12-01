@@ -7,24 +7,24 @@
   align-items: center;
   height: 34px;
   margin-bottom: 2px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--fs-text-secondary, var(--dsw-alias-label-secondary));
   cursor: pointer;
   user-select: none;
   transition: color 0.2s;
 
   &:hover {
-    color: var(--dsw-alias-label-primary);
+    color: var(--fs-text-primary, var(--dsw-alias-label-primary));
   }
 }
 
 .titleIcon {
   display: flex;
   margin-right: 6px;
-  color: var(--dsw-alias-brand-primary);
+  color: var(--fs-accent-color, var(--dsw-alias-brand-primary));
 }
 
 .stoppedIcon {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--fs-text-tertiary, var(--dsw-alias-label-tertiary));
 }
 
 .titleText {

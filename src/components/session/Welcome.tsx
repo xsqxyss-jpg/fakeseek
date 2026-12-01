@@ -30,7 +30,7 @@ const ApiKeyHint = () => {
   const t = useTranslate()
   const text = getWallpaperTextColor('chat')
   return (
-    <div className={styles.apiKeyHint}>
+    <div className={styles.apiKeyHint} data-fs-area="welcome-hint">
       <div className={styles.apiKeyHintTitle} style={text ? { color: text } : undefined}>
         {t('welcomeApiKeyHintTitle')}
       </div>
@@ -64,10 +64,10 @@ export const Welcome = () => {
     return () => window.removeEventListener('chat-demo:text-colors-changed', apply)
   }, [])
   return (
-    <div className={styles.container}>
+    <div className={styles.container} data-fs-area="welcome">
       {isMobile ? <MobileHeader /> : null}
       <div className={styles.welcome}>
-        <div className={styles.hero}>
+        <div className={styles.hero} data-fs-area="welcome-hero">
           <GreetingMark />
           <div className={styles.greeting} data-wp-greeting="1" style={textColor ? { color: textColor } : undefined}>
             {t(greetingKey())}

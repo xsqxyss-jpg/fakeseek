@@ -15,6 +15,7 @@ export const Button = ({
 } & ButtonHTMLAttributes<HTMLButtonElement>) => (
   <button
     type="button"
+    data-fs-area={variant === 'primary' ? 'btn-primary' : variant === 'outlined' ? 'btn-outlined' : 'btn-danger'}
     className={clsx(styles.button, styles[variant], styles[size], block && styles.block, className)}
     {...props}
   />

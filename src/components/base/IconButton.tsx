@@ -25,6 +25,7 @@ export const IconButton = ({
   const button = (
     <button
       type="button"
+      data-fs-area="icon-btn"
       className={clsx(styles.button, styles[size], styles[tone], className)}
       aria-label={tooltip}
       {...props}

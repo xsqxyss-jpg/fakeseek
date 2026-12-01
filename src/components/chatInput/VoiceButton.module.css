@@ -25,9 +25,9 @@
   height: 36px;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: var(--fs-icon-btn-radius, 50%);
   background-color: transparent;
-  color: var(--dsw-alias-label-primary);
+  color: var(--fs-icon-btn-color, var(--fs-text-primary, var(--dsw-alias-label-primary)));
   cursor: pointer;
   outline: none;
   transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
