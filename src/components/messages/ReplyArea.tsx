@@ -71,7 +71,7 @@ export const ReplyArea = memo(function ReplyArea({
   const [open, setOpen] = useState(true)
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
-  if (view.steps.length === 0 && !(message.thinking && streaming)) {
+  if (view.steps.length === 0 && !(message.thinking && streaming && !hasResponse)) {
     return leading ? <div className={styles.leadingOnly}>{leading}</div> : null
   }
   // 未记录请求开关时，按是否有思考内容显示标题。

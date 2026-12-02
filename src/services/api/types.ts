@@ -224,6 +224,7 @@ export type OpenAIMessageParam =
   | {
       role: 'assistant'
       content: string | null
+      reasoning_content?: string
       tool_calls?: OpenAIToolCall[]
     }
   | { role: 'tool'; tool_call_id: string; content: string }

@@ -565,13 +565,14 @@ export const toOpenAIMessages = async (
       }
       const isLocalRef = block.source.file_id.startsWith('local:')
       const rawId = isLocalRef ? block.source.file_id.slice(6) : block.source.file_id
+      const meta = attachmentsById.get(rawId)
+      const isImageBlock = meta ? meta.isImage : block.type === 'image'
       // DeepSeek 官方端点 + 已拿到 Files API file_id 的非图片附件：直接引用，
       // 不再走「小文本内联 / 其余只发文件名占位」的降级（占位会让模型完全看不到内容）
-      if (useServerFiles && !isLocalRef && !meta?.isImage) {
+      if (useServerFiles && !isLocalRef && !isImageBlock) {
         parts.push({ type: 'file', file_id: block.source.file_id })
         continue
       }
-      const meta = attachmentsById.get(rawId)
       const blob = await loadBlob(rawId)
       if (!blob || !meta) {
         continue

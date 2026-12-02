@@ -69,7 +69,7 @@ import {
 } from './settingsDialogState.js'
 import styles from './Settings.module.css'
 
-const APP_VERSION = '1.0.35 (36)'
+const APP_VERSION = '1.0.36 (37)'
 
 /**
  * 设置页（官方 App 风格）：移动端全屏、桌面居中大卡片。

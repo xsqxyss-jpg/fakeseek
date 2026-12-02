@@ -1,5 +1,5 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
-import { ApiError } from './client.js'
+import { ApiError } from './errors.js'
 import { absorbModelsPayload } from './modelLimits.js'
 import { readServerSentEvents } from './sse.js'
 import type {
@@ -291,8 +291,13 @@ export async function* streamOpenAIChat(
     return
   }
 
+  const bodyStream = response.body
+  if (!bodyStream) {
+    throw new ApiError('protocol', 'Missing response stream body')
+  }
+
   let started = false
-  for await (const { data } of readServerSentEvents(response.body!, signal)) {
+  for await (const { data } of readServerSentEvents(bodyStream, signal)) {
     const trimmed = data.trim()
     if (!trimmed) {
       continue

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { LinkedMessage, TranslationMessage } from '../i18n/index.js'
 import { uploadFile } from './api/client.js'
 import { classifyApiError, getUploadErrorInfo, isRetryableApiError } from './api/errors.js'
+import { isDeepSeekOfficialOrigin } from './api/thinking.js'
 import type { FilePurpose } from './api/types.js'
 import { useSettings } from './settings.js'
 import { ACCEPT_FILE_EXTS } from './uploadExts.js'
@@ -176,7 +177,10 @@ export const uploadAttachment = (
   name: string,
   isImage: boolean
 ): Promise<string> => {
-  if (useSettings.getState().apiFormat === 'openai') {
+  const { apiFormat, apiOrigin } = useSettings.getState()
+  // 第三方 OpenAI 中转普遍未实现 Files API，保持 local: 引用并走前端文本/Base64 降级；
+  // DeepSeek 官方端点支持在 /v1/chat/completions 中直引 file_id，非图片文档必须上传拿到服务端 file_id。
+  if (apiFormat === 'openai' && !(isDeepSeekOfficialOrigin(apiOrigin) && !isImage)) {
     const localId = `local:${id}`
     setTask(id, { status: 'done', serverId: localId })
     return Promise.resolve(localId)

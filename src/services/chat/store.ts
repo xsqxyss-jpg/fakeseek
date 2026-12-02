@@ -7,6 +7,7 @@ import {
   currentThinkingFields,
   isDeepSeekOfficialOrigin,
   resolveEffectiveLevel,
+  resolveThinking,
   THINKING_OFF,
 } from '../api/thinking.js'
 import {
@@ -1013,17 +1014,26 @@ const saveServerIds = (sessionId: string, serverIds: Map<string, string>) => {
  * 附件的服务端 id：已有直接用；正在上传的等待同一任务；否则读取本地原件补传。
  * 本地也没有原件（导入的文档附件只有元数据）时返回 null，该附件只展示、不进入请求。
  */
-const ensureServerId = async (apiKey: string, file: FileAttachment): Promise<string | null> => {
-  if (file.serverId) {
+const ensureServerId = async (
+  sessionId: string,
+  apiKey: string,
+  file: FileAttachment
+): Promise<string | null> => {
+  const { apiFormat, apiOrigin } = useSettings.getState()
+  const needsServerId =
+    apiFormat === 'anthropic' || (isDeepSeekOfficialOrigin(apiOrigin) && !file.isImage)
+  if (file.serverId && (!needsServerId || !file.serverId.startsWith('local:'))) {
     return file.serverId
   }
   const task = useUploads.getState().tasks[file.id]
-  if (task?.status === 'done') {
+  if (task?.status === 'done' && (!needsServerId || !task.serverId.startsWith('local:'))) {
     return task.serverId
   }
-  const blob = await db.loadFile(file.id)
+  const blob =
+    pendingFiles.get(sessionId)?.find((item) => item.id === file.id)?.blob ??
+    (await db.loadFile(file.id))
   if (!blob) {
-    return null
+    return file.serverId ?? null
   }
   return uploadAttachment(apiKey, file.id, blob, file.name, file.isImage)
 }
@@ -1063,7 +1073,7 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
   })
   const uploads = Promise.allSettled(
     request.question.files.map(async (file) => {
-      const serverId = await ensureServerId(apiKey, file)
+      const serverId = await ensureServerId(sessionId, apiKey, file)
       if (serverId) {
         serverIds.set(file.id, serverId)
       }
@@ -1091,7 +1101,7 @@ const prepareFiles = async (sessionId: string, request: Request, signal: AbortSi
   for (const file of pending.values()) {
     signal.throwIfAborted()
     try {
-      const serverId = await Promise.race([ensureServerId(apiKey, file), aborted])
+      const serverId = await Promise.race([ensureServerId(sessionId, apiKey, file), aborted])
       if (serverId) {
         serverIds.set(file.id, serverId)
         saveServerIds(sessionId, new Map([[file.id, serverId]]))
@@ -1227,6 +1237,30 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
     signal.addEventListener('abort', onAbort, { once: true })
   })
 
+const resolveRequestThinkingLevel = (
+  origin: string,
+  model: string,
+  wantThinking: boolean
+): string => {
+  if (!wantThinking) {
+    return THINKING_OFF
+  }
+  const effective = resolveEffectiveLevel(
+    origin,
+    model,
+    useSettings.getState().thinkingLevel,
+    true
+  )
+  if (effective !== THINKING_OFF) {
+    return effective
+  }
+  const probe = resolveThinking(origin, model)
+  if (probe.source === 'none' || probe.values.length === 0) {
+    return THINKING_OFF
+  }
+  return probe.values.includes('high') ? 'high' : probe.values[0]
+}
+
 /**
  * 请求并消费流：先补齐附件的 serverId，再发请求；流式增量按动画帧刷新内存，完成、失败或停止后落盘。
  * 补传失败时回复记为 upload 错误，可重试。
@@ -1331,9 +1365,11 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           // ① 已移除 safety_check 与 DeepSeek 扩展 tools，回归裸调，解除单条 32K 限制
           // 思考：无档位支持时不发思考字段；有档位时关闭发 disabled，选中档位发 enabled + output_config.effort
           const settingsNow = useSettings.getState()
-          const level = initial.thinking
-            ? resolveEffectiveLevel(settingsNow.apiOrigin, model, settingsNow.thinkingLevel, true)
-            : THINKING_OFF
+          const level = resolveRequestThinkingLevel(
+            settingsNow.apiOrigin,
+            model,
+            Boolean(initial.thinking)
+          )
           const thinkingPayload = currentAnthropicThinkingFields(level, model, settingsNow.apiOrigin)
           const events = streamMessage(
             settingsNow.apiKey ?? '',
@@ -1370,6 +1406,13 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           }
         } else {
           // ②③④ OpenAI 兼容协议 + 独立搜索 + 双轨换肤工具往返
+          const origin = getApiOrigin()
+          const apiKey = useSettings.getState().apiKey ?? ''
+          const thinkingLevelNow = resolveRequestThinkingLevel(
+            origin,
+            model,
+            Boolean(initial.thinking)
+          )
           const attachmentsById = new Map<string, FileAttachment>()
           for (const msg of [...prepared.history, prepared.question]) {
             if (msg.role === 'user') {
@@ -1402,11 +1445,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           if (initial.search && isDeepSeekSearchConfigured()) {
             clientTools.push(WEB_SEARCH_TOOL)
           }
-          const origin = getApiOrigin()
-          const apiKey = useSettings.getState().apiKey ?? ''
           for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
             let pendingToolCalls: OpenAIToolCall[] = []
             let assistantText = ''
+            let assistantThinking = ''
             const stream = streamOpenAIChat(
               apiKey,
               origin,
@@ -1416,11 +1458,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                 messages: openAIMessages,
                 ...(clientTools.length > 0 ? { tools: clientTools, tool_choice: 'auto' } : {}),
                 // 接口在 /v1/models 里给了档位就原样发；没给就完全不带思考字段
-                ...(currentThinkingFields(
-                  initial.thinking ? useSettings.getState().thinkingLevel : THINKING_OFF,
-                  model,
-                  origin
-                ) as Record<string, unknown>),
+                ...(currentThinkingFields(thinkingLevelNow, model, origin) as Record<
+                  string,
+                  unknown
+                >),
               },
               controller.signal
             )
@@ -1428,6 +1469,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               if (item.type === 'turn_end') {
                 pendingToolCalls = item.toolCalls
                 assistantText = item.text
+                assistantThinking = item.thinking
                 continue
               }
               const event = item.event
@@ -1445,6 +1487,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             openAIMessages.push({
               role: 'assistant',
               content: assistantText || null,
+              ...(assistantThinking ? { reasoning_content: assistantThinking } : {}),
               tool_calls: pendingToolCalls,
             })
             for (const call of pendingToolCalls) {

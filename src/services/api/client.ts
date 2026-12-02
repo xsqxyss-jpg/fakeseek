@@ -1,7 +1,8 @@
-import { translate, type TranslationMessage } from '../../i18n/index.js'
+import { ApiError } from './errors.js'
 import { readMessageEvent } from './parseEvent.js'
 import { fetchModelsPayload, getApiOrigin, requestWithCorsFallback } from './provider.js'
 import { readServerSentEvents } from './sse.js'
+import { useSettings } from '../settings.js'
 import type {
   ApiErrorBody,
   CreateMessageRequest,
@@ -10,37 +11,13 @@ import type {
   MessageStreamEvent,
 } from './types.js'
 
+export { ApiError, type ApiErrorKind } from './errors.js'
+
 /** 默认编译期 API 地址（兜底），实际优先读取运行时设置的 apiOrigin */
 export const API_ORIGIN = __API_ORIGIN__
 const anthropicBaseUrl = () => `${getApiOrigin()}/anthropic/v1`
 /** 引用 Files API 上传的图片、调用 Anthropic 兼容 Files API 时必须携带 */
 const FILES_BETA = 'files-api-2025-04-14'
-
-export type ApiErrorKind =
-  /** 非 2xx 响应 */
-  | 'http'
-  /** 流中返回的错误帧（如等待生成超时），随后连接关闭 */
-  | 'stream'
-  /** 请求没有到达服务端（断网、跨域被拦截等） */
-  | 'network'
-  /** 流在 message_stop 之前结束 */
-  | 'interrupted'
-  /** 响应不符合协议（如非 SSE 响应） */
-  | 'protocol'
-
-export class ApiError extends Error {
-  readonly localMessage?: TranslationMessage
-
-  constructor(
-    readonly kind: ApiErrorKind,
-    message: string | TranslationMessage,
-    readonly status?: number
-  ) {
-    super(typeof message === 'string' ? message : translate(message.key, message.params))
-    this.name = 'ApiError'
-    this.localMessage = typeof message === 'string' ? undefined : message
-  }
-}
 
 const isErrorBody = (value: unknown): value is ApiErrorBody =>
   typeof value === 'object' &&
@@ -91,7 +68,9 @@ export const verifyApiKey = async (
 }
 
 /**
- * POST /anthropic/v1/files 上传附件（不设过期时间，会话里的历史附件一直可用）。
+ * 上传附件到 Files API（不设过期时间，会话里的历史附件一直可用）：
+ * - OpenAI 格式走 POST /files（Bearer 鉴权）；
+ * - Anthropic 格式走 POST /anthropic/v1/files（x-api-key + files-api beta 头）。
  * purpose 为 null 时不传该字段（图片）；purpose 必须排在 file 之前。
  */
 export const uploadFile = async (
@@ -105,20 +84,37 @@ export const uploadFile = async (
     form.append('purpose', purpose)
   }
   form.append('file', file)
-  const response = await request(`${anthropicBaseUrl()}/files`, {
+  const useOpenAIFiles = useSettings.getState().apiFormat === 'openai'
+  const url = useOpenAIFiles ? `${getApiOrigin()}/files` : `${anthropicBaseUrl()}/files`
+  const headers: Record<string, string> = useOpenAIFiles
+    ? apiKey
+      ? { Authorization: `Bearer ${apiKey}` }
+      : {}
+    : anthropicHeaders(apiKey, true)
+  const response = await request(url, {
     method: 'POST',
-    headers: anthropicHeaders(apiKey, true),
+    headers,
     body: form,
     signal,
   })
   return (await response.json()) as FileObject
 }
 
-/** DELETE /anthropic/v1/files/{file_id} */
+/** DELETE /files/{file_id} 或 /anthropic/v1/files/{file_id} */
 export const deleteFile = async (apiKey: string, fileId: string): Promise<void> => {
-  await request(`${anthropicBaseUrl()}/files/${encodeURIComponent(fileId)}`, {
+  const useOpenAIFiles = useSettings.getState().apiFormat === 'openai'
+  const encoded = encodeURIComponent(fileId)
+  const url = useOpenAIFiles
+    ? `${getApiOrigin()}/files/${encoded}`
+    : `${anthropicBaseUrl()}/files/${encoded}`
+  const headers: Record<string, string> = useOpenAIFiles
+    ? apiKey
+      ? { Authorization: `Bearer ${apiKey}` }
+      : {}
+    : anthropicHeaders(apiKey, true)
+  await request(url, {
     method: 'DELETE',
-    headers: anthropicHeaders(apiKey, true),
+    headers,
   })
 }
 

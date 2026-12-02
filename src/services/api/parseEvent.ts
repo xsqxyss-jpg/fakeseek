@@ -40,11 +40,12 @@ const readBlock = (value: unknown): OutputBlockStart | null => {
             }),
       }
     case 'thinking':
-      if (!isString(value.thinking)) {
+      if (!isOptionalString(value.thinking)) {
         return null
       }
       return {
         ...value,
+        thinking: value.thinking ?? '',
         signature: isOptionalString(value.signature) ? value.signature : undefined,
       } as OutputBlockStart
     case 'server_tool_use': {

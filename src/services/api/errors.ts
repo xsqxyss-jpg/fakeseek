@@ -1,4 +1,30 @@
-import { ApiError } from './client.js'
+import { translate, type TranslationMessage } from '../../i18n/index.js'
+
+export type ApiErrorKind =
+  /** 非 2xx 响应 */
+  | 'http'
+  /** 流中返回的错误帧（如等待生成超时），随后连接关闭 */
+  | 'stream'
+  /** 请求没有到达服务端（断网、跨域被拦截等） */
+  | 'network'
+  /** 流在 message_stop 之前结束 */
+  | 'interrupted'
+  /** 响应不符合协议（如非 SSE 响应） */
+  | 'protocol'
+
+export class ApiError extends Error {
+  readonly localMessage?: TranslationMessage
+
+  constructor(
+    readonly kind: ApiErrorKind,
+    message: string | TranslationMessage,
+    readonly status?: number
+  ) {
+    super(typeof message === 'string' ? message : translate(message.key, message.params))
+    this.name = 'ApiError'
+    this.localMessage = typeof message === 'string' ? undefined : message
+  }
+}
 
 /**
  * 接口失败的统一分类。各调用方按自己的场景给同一种情况配不同文案，
@@ -61,7 +87,7 @@ export type FileErrorCode = 'fileIdMissing' | 'fileDataMissing' | 'invalidFileId
 const FILE_ERROR_PATTERNS: ReadonlyArray<readonly [FileErrorCode, RegExp]> = [
   ['fileIdMissing', /file_ids do not exist or are not created under your account/i],
   ['fileDataMissing', /file data not found for file_id/i],
-  ['invalidFileId', /\.source\.file_id: invalid file_id/i],
+  ['invalidFileId', /(\.source\.file_id:\s*invalid file_id|\binvalid file_id\b)/i],
 ]
 
 /**
