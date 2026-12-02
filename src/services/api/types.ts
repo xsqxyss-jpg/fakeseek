@@ -215,6 +215,8 @@ export type OpenAIToolCall = {
 export type OpenAIContentPart =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: { url: string } }
+  /** DeepSeek 官方：Files API 上传后的文档引用（PDF/Word/PPT/文本等，见官方「文件解析」指南） */
+  | { type: 'file'; file_id: string }
 
 export type OpenAIMessageParam =
   | { role: 'system'; content: string }

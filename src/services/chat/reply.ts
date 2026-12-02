@@ -529,7 +529,9 @@ export const toOpenAIMessages = async (
   systemPrompt: string,
   messages: MessageParam[],
   attachmentsById: Map<string, FileAttachment>,
-  loadBlob: (id: string) => Promise<Blob | undefined>
+  loadBlob: (id: string) => Promise<Blob | undefined>,
+  /** DeepSeek 官方端点为 true：非图片附件直接引用 Files API 的 file_id，不再内联降级 */
+  useServerFiles = false
 ): Promise<OpenAIMessageParam[]> => {
   const out: OpenAIMessageParam[] = []
   if (systemPrompt.trim()) {
@@ -561,9 +563,14 @@ export const toOpenAIMessages = async (
         }
         continue
       }
-      const rawId = block.source.file_id.startsWith('local:')
-        ? block.source.file_id.slice(6)
-        : block.source.file_id
+      const isLocalRef = block.source.file_id.startsWith('local:')
+      const rawId = isLocalRef ? block.source.file_id.slice(6) : block.source.file_id
+      // DeepSeek 官方端点 + 已拿到 Files API file_id 的非图片附件：直接引用，
+      // 不再走「小文本内联 / 其余只发文件名占位」的降级（占位会让模型完全看不到内容）
+      if (useServerFiles && !isLocalRef && !meta?.isImage) {
+        parts.push({ type: 'file', file_id: block.source.file_id })
+        continue
+      }
       const meta = attachmentsById.get(rawId)
       const blob = await loadBlob(rawId)
       if (!blob || !meta) {

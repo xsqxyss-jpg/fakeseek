@@ -1,8 +1,8 @@
 {
-  "version": "1.0.34",
-  "versionCode": 35,
-  "url": "https://github.com/xsqxyss-jpg/fakeseek/releases/download/v1.0.34/fakeseek-v1.0.34-final.apk",
-  "notes": "深度思考修好了：菜单被输入框裁掉的问题解决，现在能看到完整列表\n「关闭」永远在列表第一项，随时能切回来\nDeepSeek 官方接口直接给 关闭/low/high/max，第三方接口返回什么就列什么\n换模型自动切档位，旧档位失效会自己回落成关闭，不会再卡死\n不返回档位的模型，按钮置灰、发请求也不带思考参数\n项目主页：github.com/xsqxyss-jpg/fakeseek（顺手点个 Star？谢啦）",
-  "publishedAt": "2026-12-01",
+  "version": "1.0.35",
+  "versionCode": 36,
+  "url": "https://github.com/xsqxyss-jpg/fakeseek/releases/download/v1.0.35/fakeseek-v1.0.35-final.apk",
+  "notes": "修复发附件后模型看不到文件内容的问题：官方接口下 PDF、Word、PPT 等文档直接引用服务端解析结果，不再只发一个文件名\n更新包下载直链换成 GitHub，修掉「装完还是旧版本」的升级循环\n深度思考的关不掉问题在上一版已修，这版一并确认\n项目主页：github.com/xsqxyss-jpg/fakeseek（顺手点个 Star？谢啦）",
+  "publishedAt": "2026-12-03",
   "repoUrl": "https://github.com/xsqxyss-jpg/fakeseek"
 }

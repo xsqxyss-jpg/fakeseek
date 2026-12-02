@@ -5,6 +5,7 @@ import { getApiOrigin, streamOpenAIChat } from '../api/provider.js'
 import {
   currentAnthropicThinkingFields,
   currentThinkingFields,
+  isDeepSeekOfficialOrigin,
   resolveEffectiveLevel,
   THINKING_OFF,
 } from '../api/thinking.js'
@@ -1383,7 +1384,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             attachmentsById,
             async (id) =>
               pendingFiles.get(sessionId)?.find((item) => item.id === id)?.blob ??
-              (await db.loadFile(id))
+              (await db.loadFile(id)),
+            // 官方端点支持在 Chat Completions 里引用 Files API file_id，非图片附件不再降级成占位文本
+            isDeepSeekOfficialOrigin(origin)
           )
           const clientTools: OpenAIToolDefinition[] = []
           if (isWorkshop || allowChatThemeTools) {
