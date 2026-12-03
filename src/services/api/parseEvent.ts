@@ -209,7 +209,7 @@ export const readMessageEvent = (value: unknown): MessageStreamEvent | null => {
     case 'message_delta':
       if (
         !isRecord(value.delta) ||
-        !['end_turn', 'max_tokens', 'tool_use', 'refusal'].includes(
+        !['end_turn', 'max_tokens', 'tool_use', 'refusal', 'content_filter'].includes(
           value.delta.stop_reason as string
         )
       ) {

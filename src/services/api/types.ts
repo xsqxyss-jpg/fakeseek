@@ -244,7 +244,12 @@ export type OpenAIChatRequest = {
 
 // ---------- 响应：流式事件 ----------
 
-export type StopReason = 'end_turn' | 'max_tokens' | 'tool_use' | 'refusal'
+/**
+ * content_filter：内容过滤单独成类。
+ * 之前把 finish_reason=content_filter 直接映射成 refusal，会在上游只是「过滤了一段」时
+ * 把整轮思考与正文当成安全拒绝清空，界面表现就是思考闪一下消失。
+ */
+export type StopReason = 'end_turn' | 'max_tokens' | 'tool_use' | 'refusal' | 'content_filter'
 
 export type StopDetails = { type: 'refusal'; category: null; explanation: null }
 

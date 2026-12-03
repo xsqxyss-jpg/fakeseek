@@ -85,7 +85,8 @@ const mapFinishReason = (reason: unknown): StopReason => {
     case 'function_call':
       return 'tool_use'
     case 'content_filter':
-      return 'refusal'
+      // 过滤单独记，不当成安全拒绝：否则整段思考/正文会在 settleReply 被清空
+      return 'content_filter'
     default:
       return 'end_turn'
   }

@@ -211,7 +211,11 @@ const replyStatus: Record<ChatMessage['status'], ReplyStatus> = {
 const toAssistant = (message: ChatMessage): AssistantMessage => {
   const id = String(message.id)
   const blocks = toBlocks(message.fragments, id)
-  const refused = message.status === 'CONTENT_FILTER'
+  // 归档里 CONTENT_FILTER 同时承载「安全拒绝」和「内容过滤」：带思考块的按内容过滤还原，
+  // 思考照常展示、只丢正文；不带思考块（旧版拒绝回复，归档时思考已被丢弃）仍按拒绝处理。
+  const hasThinking = blocks.some((block) => block.type === 'thinking')
+  const filteredStatus = message.status === 'CONTENT_FILTER' && hasThinking
+  const refused = message.status === 'CONTENT_FILTER' && !hasThinking
   return {
     id,
     role: 'assistant',
@@ -223,11 +227,14 @@ const toAssistant = (message: ChatMessage): AssistantMessage => {
     status: replyStatus[message.status],
     // 拒绝回复丢弃模型正文和思考，保留模板提示与工具步骤。
     ...(refused ? { stopReason: 'refusal' as const } : {}),
+    ...(filteredStatus ? { stopReason: 'content_filter' as const } : {}),
     blocks: refused
       ? blocks.filter(
           (block) => block.type !== 'thinking' && (block.type !== 'text' || block.isTemplate)
         )
-      : blocks,
+      : filteredStatus
+        ? blocks.filter((block) => block.type !== 'text' || block.isTemplate)
+        : blocks,
   }
 }
 

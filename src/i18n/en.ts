@@ -178,6 +178,8 @@ export const en = {
   completionServerBusyToast: 'Server busy, please try again later.',
   unknownError: 'Unknown error',
   replyRefused: "Sorry, that's beyond my current scope. Let's talk about something else.",
+  replyContentFiltered:
+    'Part of this reply was blocked by the upstream content filter. The reasoning above is kept.',
   messageThinkDuration: 'Thought for {count} second',
   messageThinkDurationPlural: 'Thought for {count} seconds',
   messageThinkStopped: 'Stopped',
@@ -359,6 +361,7 @@ export const en = {
   updateAskStar: 'A star would mean a lot. Thanks!',
   updateCheckFailed: 'Update check failed. Please try again later.',
   updateDownloadFailed: 'Download failed. Check your network and try again.',
+  updateDownloadFailedReason: 'Update download failed ({reason}). All mirrors were tried.',
   settingsApiOrigin: 'API Origin',
   settingsApiFormat: 'API Protocol',
   settingsApiFormatOpenAI: 'OpenAI Compatible',

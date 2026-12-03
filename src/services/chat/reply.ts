@@ -145,6 +145,8 @@ export const applyEvent = (
 /**
  * 回复结束：未结束的思考块以当前时间收尾。
  * 安全拒绝（stop_reason: refusal）时已下发的思考与正文不能撤回，按协议要求由客户端丢弃，只保留工具块。
+ * content_filter（上游内容过滤）不算安全拒绝：只清掉正文，思考记录保留，
+ * 避免「思考闪一下就消失」——过滤通常是局部裁剪，整段抹掉是过度反应。
  */
 export const settleReply = (
   reply: AssistantMessage,
@@ -157,6 +159,9 @@ export const settleReply = (
   error,
   blocks: reply.blocks.flatMap((block): ReplyBlock[] => {
     if (reply.stopReason === 'refusal' && (block.type === 'thinking' || block.type === 'text')) {
+      return []
+    }
+    if (reply.stopReason === 'content_filter' && block.type === 'text') {
       return []
     }
     return block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined

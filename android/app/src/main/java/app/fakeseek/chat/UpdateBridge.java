@@ -77,11 +77,115 @@ public class UpdateBridge {
         }).start();
     }
 
-    /** 应用内下载 APK（不跳系统下载器）：HttpURLConnection 直下到 App 私有目录，
-     *  实时回调 downloading/{percent}，失败自动重试 3 次，完成后拉起安装器 */
-    void startDownload(final String url, final String title) {
+    /** 解析前端下发的下载地址：JSON 数组（多源，按顺序尝试）或单个 URL */
+    private java.util.List<String> parseSources(final String raw) {
+        java.util.List<String> list = new java.util.ArrayList<>();
+        if (raw == null) {
+            return list;
+        }
+        final String text = raw.trim();
+        if (text.startsWith("[")) {
+            try {
+                org.json.JSONArray array = new org.json.JSONArray(text);
+                for (int i = 0; i < array.length(); i++) {
+                    String item = array.optString(i, "").trim();
+                    if (item.startsWith("https://") && !list.contains(item)) {
+                        list.add(item);
+                    }
+                }
+                return list;
+            } catch (Exception ignored) {
+                // 解析失败按单 URL 处理
+            }
+        }
+        if (text.startsWith("https://")) {
+            list.add(text);
+        }
+        return list;
+    }
+
+    /** 线路名：用于失败原因里区分是哪个源挂了 */
+    private static String sourceLabel(final String url) {
+        try {
+            return new java.net.URL(url).getHost();
+        } catch (Exception e) {
+            return "source";
+        }
+    }
+
+    /** 单个源下载一次；have>0 时用 Range 续传。返回 true = 文件已完整落盘 */
+    private boolean downloadOnce(final String url, final File outFile, final long have)
+            throws Exception {
+        javax.net.ssl.HttpsURLConnection conn =
+                (javax.net.ssl.HttpsURLConnection) new java.net.URL(url).openConnection();
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(30000);
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", "fakeseek-updater");
+        if (have > 0) {
+            conn.setRequestProperty("Range", "bytes=" + have + "-");
+        }
+        int code = conn.getResponseCode();
+        final boolean resumed = have > 0 && code == 206;
+        if (code != 200 && code != 206) {
+            conn.disconnect();
+            throw new java.io.IOException("http-" + code);
+        }
+        final long start = resumed ? have : 0;
+        long total = conn.getContentLength() + start;
+        java.io.InputStream in = conn.getInputStream();
+        java.io.FileOutputStream out = new java.io.FileOutputStream(outFile, resumed);
+        try {
+            byte[] buf = new byte[64 * 1024];
+            long got = start;
+            int lastPct = -1;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+                got += n;
+                if (total > 0) {
+                    int pct = (int) (got * 100 / total);
+                    if (pct > 100) {
+                        pct = 100;
+                    }
+                    if (pct != lastPct) {
+                        lastPct = pct;
+                        notify("downloading", String.valueOf(pct));
+                    }
+                }
+            }
+            if (total > 0 && got != total) {
+                throw new java.io.IOException("truncated-" + got + "/" + total);
+            }
+            if (got <= 0) {
+                throw new java.io.IOException("empty");
+            }
+            return true;
+        } finally {
+            try {
+                out.close();
+            } catch (Exception ignored) {
+                // 关闭失败不影响结果判断
+            }
+            try {
+                in.close();
+            } catch (Exception ignored) {
+                // 同上
+            }
+            conn.disconnect();
+        }
+    }
+
+    /** 应用内下载 APK（不跳系统下载器）：多源依次尝试 + 同源 Range 续传，
+     *  实时回调 downloading/{percent}，全部失败时把每个源的失败原因回传给界面 */
+    void startDownload(final String urls, final String title) {
         if (downloading) {
             notify("downloading", "busy");
+            return;
+        }
+        final java.util.List<String> sources = parseSources(urls);
+        if (sources.isEmpty()) {
+            notify("failed", "no-url");
             return;
         }
         new Thread(() -> {
@@ -89,53 +193,34 @@ public class UpdateBridge {
             File outFile = new File(activity.getExternalFilesDir(null), "Download/update/fakeseek-update.apk");
             outFile.getParentFile().mkdirs();
             boolean ok = false;
-            String err = "";
-            for (int attempt = 1; attempt <= 3 && !ok; attempt++) {
-                try {
-                    javax.net.ssl.HttpsURLConnection conn =
-                            (javax.net.ssl.HttpsURLConnection) new java.net.URL(url).openConnection();
-                    conn.setConnectTimeout(10000);
-                    conn.setReadTimeout(30000);
-                    conn.setRequestProperty("User-Agent", "fakeseek-updater");
-                    int code = conn.getResponseCode();
-                    if (code != 200) {
-                        conn.disconnect();
-                        err = "http-" + code;
-                        continue;
+            StringBuilder errors = new StringBuilder();
+            notify("downloading", "0");
+            for (int s = 0; s < sources.size() && !ok; s++) {
+                final String url = sources.get(s);
+                final String label = sourceLabel(url);
+                // 换源 = 换文件内容来源，清掉上一个源的残留，避免拼出坏包
+                if (s > 0 && outFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    outFile.delete();
+                }
+                String lastError = "";
+                // 同一源最多两轮：第一轮整下，第二轮 Range 续传接上
+                for (int attempt = 1; attempt <= 2 && !ok; attempt++) {
+                    long have = outFile.exists() ? outFile.length() : 0;
+                    try {
+                        ok = downloadOnce(url, outFile, have);
+                    } catch (Exception e) {
+                        lastError = e.getClass().getSimpleName() + ":"
+                                + (e.getMessage() == null ? "" : e.getMessage());
                     }
-                    long total = conn.getContentLength();
-                    java.io.InputStream in = conn.getInputStream();
-                    java.io.FileOutputStream out = new java.io.FileOutputStream(outFile, false);
-                    byte[] buf = new byte[64 * 1024];
-                    long got = 0;
-                    int lastPct = -1;
-                    int n;
-                    while ((n = in.read(buf)) != -1) {
-                        out.write(buf, 0, n);
-                        got += n;
-                        if (total > 0) {
-                            int pct = (int) (got * 100 / total);
-                            if (pct != lastPct) {
-                                lastPct = pct;
-                                notify("downloading", String.valueOf(pct));
-                            }
-                        }
-                    }
-                    out.close();
-                    in.close();
-                    conn.disconnect();
-                    if (total > 0 && got != total) {
-                        err = "truncated-" + got + "/" + total;
-                        continue;
-                    }
-                    ok = true;
-                } catch (Exception e) {
-                    err = e.getClass().getSimpleName() + ":" + e.getMessage();
+                }
+                if (!ok) {
+                    errors.append(label).append('=').append(lastError).append("; ");
                 }
             }
             downloading = false;
             final boolean done = ok;
-            final String detail = done ? outFile.getAbsolutePath() : err;
+            final String detail = done ? outFile.getAbsolutePath() : errors.toString().trim();
             webView.post(() -> {
                 if (done) {
                     installApk(outFile);

@@ -16,7 +16,28 @@ import { showToast } from '../components/base/toastState.js'
 const VERSION_JSON_URL = 'https://xsqxyss-jpg.github.io/fakeseek/version.json'
 
 /** 本 App 编译期版本号（与 SettingsDialog 的 APP_VERSION 保持一致） */
-const APP_VERSION_CODE = 37
+const APP_VERSION_CODE = 38
+
+/** GitHub 仓库与 Pages 地址：备用下载源都从这里派生，不依赖额外服务器 */
+const REPO_SLUG = 'xsqxyss-jpg/fakeseek'
+const PAGES_BASE = 'https://xsqxyss-jpg.github.io/fakeseek'
+const JSDELIVR_BASE = `https://cdn.jsdelivr.net/gh/${REPO_SLUG}`
+
+/**
+ * 主链接失败时的备用源（顺序即尝试顺序）。
+ * - jsDelivr 用 tag 而非 @main：@main 会缓存 12 小时且 purge 不生效；
+ * - Pages 走同仓库静态目录，国内通常比 GitHub Release 直连稳；
+ * - 全都不需要额外服务器，发版时把 APK 同时放到这三个位置即可。
+ */
+const buildSources = (version: string, primary: string): string[] => {
+  const file = `fakeseek-v${version}-final.apk`
+  const tag = `v${version}`
+  return [
+    primary,
+    `${PAGES_BASE}/${file}`,
+    `${JSDELIVR_BASE}@${tag}/${file}`,
+  ].filter((url, index, all) => url.startsWith('https://') && all.indexOf(url) === index)
+}
 
 /** 更新信息（检查成功后填充） */
 export type UpdateInfo = {
@@ -204,7 +225,12 @@ export const startDownloadAndInstall = (
       }
       if (event === 'failed') {
         installListener = null
-        showToast({ key: 'updateDownloadFailed', type: 'error' })
+        // 把原生端汇总的各源失败原因带到提示里，别再只显示一句「下载失败」
+        showToast({
+          key: 'updateDownloadFailedReason',
+          params: { reason: detail || 'unknown' },
+          type: 'error',
+        })
         resolve()
       }
       if (event === 'downloading' && detail !== 'busy') {
@@ -214,7 +240,9 @@ export const startDownloadAndInstall = (
         }
       }
     }
-    w.__fakeseekUpdate.download(info.url, `fakeseek ${info.version}`)
+    // 原生端接受 JSON 数组：按顺序试主源、Pages、jsDelivr tag
+    const sources = buildSources(info.version, info.url)
+    w.__fakeseekUpdate.download(JSON.stringify(sources), `fakeseek ${info.version}`)
     // 超时兜底：15 分钟还没完成（大文件慢网）就不再等待
     setTimeout(() => {
       if (installListener) {

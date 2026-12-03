@@ -68,7 +68,10 @@ export const ReplyArea = memo(function ReplyArea({
   leading?: ReactNode
 }) {
   useTranslate()
+  // 折叠状态只由用户点击改变，组件重渲染不会重置它。
+  // 之前每次重渲染都从默认值读 true，流式期间反复重排会让思考区看起来「闪一下就没了」。
   const [open, setOpen] = useState(true)
+  const toggleOpen = () => setOpen((value) => !value)
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming && !hasResponse)) {
@@ -83,7 +86,7 @@ export const ReplyArea = memo(function ReplyArea({
       {title ? (
         <div className={styles.titleRow}>
           {leading ? <span className={styles.titleAvatar}>{leading}</span> : null}
-          <div className={styles.title} onClick={() => setOpen((value) => !value)}>
+          <div className={styles.title} onClick={toggleOpen}>
             <span className={clsx(styles.titleIcon, stopped && styles.stoppedIcon)}>
               <IconThinkOutline16 />
             </span>

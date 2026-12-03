@@ -1,8 +1,8 @@
 {
-  "version": "1.0.36",
-  "versionCode": 37,
-  "url": "https://github.com/xsqxyss-jpg/fakeseek/releases/download/v1.0.36/fakeseek-v1.0.36-final.apk",
-  "notes": "修复发文件后模型看不到内容、深度思考显示异常两个问题（上一版引入的崩溃一并修掉）\n官方接口下 PDF、Word 等文档恢复真实上传解析，模型能读到完整内容\n思考内容不再闪一下就消失，工具调用后思考记录也能正常保留\n项目主页：github.com/xsqxyss-jpg/fakeseek（顺手点个 Star？谢啦）",
-  "publishedAt": "2026-12-03",
+  "version": "1.0.37",
+  "versionCode": 38,
+  "url": "https://github.com/xsqxyss-jpg/fakeseek/releases/download/v1.0.37/fakeseek-v1.0.37-final.apk",
+  "notes": "更新下载改多源，卡 0% 的问题应该好了\n主链走不通会自动换 GitHub Pages、jsDelivr，下载失败时能直接看到每个源报什么错\n深度思考闪一下就消失修掉了：上游只是过滤了一段，之前会被当成整轮拒绝把思考全清空\n思考过程现在留在原地，只丢被拦的正文\n顺手加了默认提示词约束，思考语言跟着回复走",
+  "publishedAt": "2026-12-04",
   "repoUrl": "https://github.com/xsqxyss-jpg/fakeseek"
 }

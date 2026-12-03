@@ -53,6 +53,10 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
     // 导入的拒绝回复优先展示归档中的模板，普通正文仍不可展示。
     return { text: template || translate('replyRefused'), presentation: 'response' }
   }
+  // 内容过滤：正文已按协议丢弃，但思考是本地可见的推理过程，保留下来并说明被拦截。
+  if (reply.stopReason === 'content_filter') {
+    return { text: template || translate('replyContentFiltered'), presentation: 'response' }
+  }
   if (template) {
     return { text: template, presentation: 'response' }
   }

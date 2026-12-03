@@ -235,6 +235,11 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
     if (block.type === 'text' && block.isTemplate) {
       return
     }
+    // 只有「真正能显示的内容」才打断思考合并：空文本块（流式开始时的占位、
+    // 被过滤后留下的空块）不该把一段思考切成两截，否则折叠区会看起来忽隐忽现。
+    if (block.type === 'text' && !block.text.trim()) {
+      return
+    }
     if (block.type !== 'thinking') {
       mergedThinking = null
     }

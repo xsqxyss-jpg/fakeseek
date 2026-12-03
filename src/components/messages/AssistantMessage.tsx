@@ -49,8 +49,11 @@ export const AssistantMessage = memo(function AssistantMessage({
   const panelEntry = useSearchPanel((state) => state.entry)
   const notice = streaming ? null : describeReply(message)
   // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
+  // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
+  // content_filter 不在此列：只需丢弃正文，思考记录保留（否则就是「思考闪一下消失」）。
   const refused = message.stopReason === 'refusal'
-  const answer = refused ? null : view.answer
+  const filtered = message.stopReason === 'content_filter'
+  const answer = refused || filtered ? null : view.answer
   const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
     .filter(Boolean)
     .join('\n\n')
