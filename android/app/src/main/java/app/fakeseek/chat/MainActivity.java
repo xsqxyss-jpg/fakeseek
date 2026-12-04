@@ -31,6 +31,11 @@ public class MainActivity extends BridgeActivity {
         UpdateBridge updateBridge = new UpdateBridge(this, webView);
         webView.addJavascriptInterface(new UpdateProxy(updateBridge), "__fakeseekUpdate");
 
+        // 产物落盘桥：网页里 blob: 下载在 WebView 里静默失败（导出备份点了没反应），
+        // 改为网页把字节推给原生，原生写系统「下载」目录。只暴露 begin/write/finish/abort。
+        SaveBridge saveBridge = new SaveBridge(this, webView);
+        webView.addJavascriptInterface(new SaveProxy(saveBridge), "__fakeseekSave");
+
         // 全屏沉浸：内容可以画到系统栏下面
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -107,6 +112,35 @@ public class MainActivity extends BridgeActivity {
         @android.webkit.JavascriptInterface
         public void download(final String url, final String title) {
             bridge.startDownload(url, title);
+        }
+    }
+
+    /** 网页可调用的最小代理：把生成的 ZIP / 图片分块写进系统「下载」目录 */
+    private static class SaveProxy {
+        private final SaveBridge bridge;
+
+        SaveProxy(SaveBridge bridge) {
+            this.bridge = bridge;
+        }
+
+        @android.webkit.JavascriptInterface
+        public String begin(final String fileName, final String mime) {
+            return bridge.begin(fileName, mime);
+        }
+
+        @android.webkit.JavascriptInterface
+        public boolean write(final String token, final String base64) {
+            return bridge.write(token, base64);
+        }
+
+        @android.webkit.JavascriptInterface
+        public String finish(final String token) {
+            return bridge.finish(token);
+        }
+
+        @android.webkit.JavascriptInterface
+        public void abort(final String token) {
+            bridge.abort(token);
         }
     }
 }

@@ -268,6 +268,8 @@ export const en = {
   historyImportSelected: 'Import selected ({count})',
   historyImportMessageCount: '{count} messages',
   historyExportFailed: 'Export failed: {message}',
+  historyExportDone: 'Exported to the system Downloads folder',
+  historyExportSaved: 'Saved to: {path}',
   exportAllLabel: 'Export all chats',
   historyExportDescription:
     'Includes all chat history and locally stored images. Other attachments retain file details only. Your API Key is not included.',

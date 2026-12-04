@@ -27,6 +27,7 @@ import {
   listHistoryArchive,
 } from '../../services/chat/backup.js'
 import { useChatStore } from '../../services/chat/store.js'
+import { saveBlob } from '../../services/saveFile.js'
 import { isQuotaError } from '../../services/chat/db.js'
 import type { ArchiveSessionInfo } from '../../services/chat/history/importArchive.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
@@ -69,7 +70,7 @@ import {
 } from './settingsDialogState.js'
 import styles from './Settings.module.css'
 
-const APP_VERSION = '1.0.38 (39)'
+const APP_VERSION = '1.0.39 (40)'
 
 /**
  * 设置页（官方 App 风格）：移动端全屏、桌面居中大卡片。
@@ -1030,12 +1031,12 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
     setStatus(null)
     try {
       const { name, blob } = await exportHistory()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = name
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      // WebView 里 <a download> 对 blob: 是静默失败的，必须走原生落盘桥
+      const saved = await saveBlob(blob, name)
+      setStatus({
+        key: saved.location ? 'historyExportSaved' : 'historyExportDone',
+        ...(saved.location ? { params: { path: saved.location } } : {}),
+      })
     } catch (error) {
       setStatus(errorStatus('historyExportFailed', error))
     } finally {

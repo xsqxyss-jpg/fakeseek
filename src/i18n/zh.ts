@@ -259,6 +259,8 @@ export const zh = {
   historyImportSelected: '导入所选项（{count}）',
   historyImportMessageCount: '{count} 条消息',
   historyExportFailed: '导出失败：{message}',
+  historyExportDone: '已导出到系统「下载」目录',
+  historyExportSaved: '已保存到：{path}',
   exportAllLabel: '导出所有历史对话',
   historyExportDescription:
     '包含所有历史对话及本地图片原件；其他附件仅保留文件信息，不包含 API Key。',

@@ -237,7 +237,13 @@ const toUserParam = (
 const toAssistantParam = (
   { blocks }: AssistantMessage,
   prefix = false,
-  thinking = false
+  thinking = false,
+  /**
+   * 历史轮次也回传思考块。DeepSeek 官方文档：请求带 tools 时，历史每一轮的
+   * reasoning_content 必须完整回传，否则接口报 400；不回传时思考链等于每轮重置。
+   * 只在 OpenAI 兼容路径且当前确实开着思考时启用，Anthropic 路径保持原样。
+   */
+  keepHistoryThinking = false
 ): Extract<MessageParam, { role: 'assistant' }> => {
   const content: AssistantBlockParam[] = []
   // 成功阅读的网页靠签名恢复正文；缺少有效签名时，调用与结果都不回传。
@@ -272,10 +278,28 @@ const toAssistantParam = (
       continue
     }
     text = null
-    if (prefix && thinking && block.type === 'thinking') {
-      // 续写保留本轮思考，历史轮次的思考省略。
-      const { type, thinking, signature } = block
-      content.push({ type, thinking, signature: signature ?? '' })
+    if ((prefix && thinking) || (keepHistoryThinking && !prefix)) {
+      if (block.type === 'thinking') {
+        // 续写保留本轮思考；OpenAI 兼容路径带 tools 时历史思考也必须回传，
+        // 否则服务端拿不到上几轮的 reasoning_content（见 toOpenAIMessages）。
+        if (block.thinking.trim()) {
+          const { type, thinking, signature } = block
+          content.push({ type, thinking, signature: signature ?? '' })
+        }
+      } else if (
+        block.type === 'server_tool_use' &&
+        block.kind === 'read_link' &&
+        !unsignedReadLinks.has(block.id)
+      ) {
+        const { type, id, name, input, kind } = block
+        content.push({ type, id, name, input, kind })
+      } else if (
+        block.type === 'web_fetch_tool_result' &&
+        block.kind === 'read_link' &&
+        !unsignedReadLinks.has(block.tool_use_id)
+      ) {
+        content.push(block)
+      }
     } else if (
       block.type === 'server_tool_use' &&
       block.kind === 'read_link' &&
@@ -384,7 +408,12 @@ export const toRequestMessages = (
    * 历史可用的 token 预算（调用方已扣掉 system、本轮提问与输出预留）。
    * 有值时先按估算从最旧开始丢轮次，避免明知会超长还先发一次去撞 400。
    */
-  historyTokenBudget?: number
+  historyTokenBudget?: number,
+  /**
+   * OpenAI 兼容路径是否把历史轮次的思考也带上（落到 reasoning_content）。
+   * DeepSeek 官方：请求带 tools 时历史思考必须完整回传，否则 400 或思考链断裂。
+   */
+  keepHistoryThinking = false
 ): MessageParam[] => {
   const messages: MessageParam[] = []
   let previousReminder: string | undefined
@@ -497,7 +526,7 @@ export const toRequestMessages = (
     }
     appendReminder(reply.latestReminder)
     pushUser(user, false)
-    messages.push(toAssistantParam(reply))
+    messages.push(toAssistantParam(reply, false, false, keepHistoryThinking))
   }
   appendReminder(latestReminder)
   pushUser(question, true)
@@ -551,8 +580,18 @@ export const toOpenAIMessages = async (
         .map((block) => (block.type === 'text' ? block.text : ''))
         .join('')
         .trim()
-      if (text) {
-        out.push({ role: 'assistant', content: text })
+      // DeepSeek 官方：请求带 tools 时，历史每一轮的 reasoning_content 必须原样回传，
+      // 否则接口 400，或模型拿不到上几轮的思考（表现为「思考链每轮都从零开始」）。
+      const reasoning = msg.content
+        .map((block) => (block.type === 'thinking' ? block.thinking : ''))
+        .join('')
+        .trim()
+      if (text || reasoning) {
+        out.push({
+          role: 'assistant',
+          content: text || null,
+          ...(reasoning ? { reasoning_content: reasoning } : {}),
+        })
       }
       continue
     }

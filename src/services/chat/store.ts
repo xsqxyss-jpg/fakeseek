@@ -1342,6 +1342,16 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           : undefined
         const { apiFormat, allowChatThemeTools } = useSettings.getState()
         const isWorkshop = getSession(sessionId)?.kind === 'workshop'
+        // OpenAI 兼容路径只要带了 tools（模板工具默认常驻），历史思考就必须回传，
+        // 否则官方接口判 400 / 模型每轮从零思考。Anthropic 路径维持原有的历史裁减。
+        const thinkingLevelNow = resolveRequestThinkingLevel(
+          getApiOrigin(),
+          model,
+          Boolean(initial.thinking)
+        )
+        const hasClientTools = !isWorkshop || allowChatThemeTools || Boolean(initial.search)
+        const keepHistoryThinking =
+          apiFormat !== 'anthropic' && hasClientTools && thinkingLevelNow !== THINKING_OFF
         // 工坊会话已由 systemPrompt 单真值注入当前生效 CSS/layout，历史仅保留最近 2 轮防上下文爆炸
         const effectiveHistory = isWorkshop ? prepared.history.slice(-4) : prepared.history
         const messages = toRequestMessages(
@@ -1354,7 +1364,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           locations,
           skippedFiles,
           trimFactor,
-          historyTokenBudget
+          historyTokenBudget,
+          keepHistoryThinking
         )
         const systemPrompt = isWorkshop
           ? getWorkshopSystemPrompt()
@@ -1408,11 +1419,6 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           // ②③④ OpenAI 兼容协议 + 独立搜索 + 双轨换肤工具往返
           const origin = getApiOrigin()
           const apiKey = useSettings.getState().apiKey ?? ''
-          const thinkingLevelNow = resolveRequestThinkingLevel(
-            origin,
-            model,
-            Boolean(initial.thinking)
-          )
           const attachmentsById = new Map<string, FileAttachment>()
           for (const msg of [...prepared.history, prepared.question]) {
             if (msg.role === 'user') {

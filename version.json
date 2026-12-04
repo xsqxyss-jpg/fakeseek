@@ -1,8 +1,8 @@
 {
-  "version": "1.0.38",
-  "versionCode": 39,
-  "url": "https://github.com/xsqxyss-jpg/fakeseek/releases/download/v1.0.38/fakeseek-v1.0.38-final.apk",
-  "notes": "新增 DeepSeek 官方 API「官方默认」思考档位（不传 reasoning_effort，还原最早官方版）",
-  "publishedAt": "2026-12-04",
+  "version": "1.0.39",
+  "versionCode": 40,
+  "url": "https://github.com/xsqxyss-jpg/fakeseek/releases/download/v1.0.39/fakeseek-v1.0.39-final.apk",
+  "notes": "修复导出备份无反应（改用原生写入系统下载目录）；带工具时回传历史思考内容",
+  "publishedAt": "2026-12-05",
   "repoUrl": "https://github.com/xsqxyss-jpg/fakeseek"
 }
