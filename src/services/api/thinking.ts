@@ -17,6 +17,9 @@ import { fetchModelsPayload } from './provider.js'
 /** 关闭态哨兵；展示为「关闭」 */
 export const THINKING_OFF = '__off__'
 
+/** DeepSeek 官方默认思考（不传 reasoning_effort / output_config.effort）；展示为「官方默认」 */
+export const THINKING_OFFICIAL_DEFAULT = '__default__'
+
 export type ThinkingSource = 'official' | 'remote' | 'none'
 
 export type ThinkingProbe = {
@@ -27,7 +30,7 @@ export type ThinkingProbe = {
 }
 
 /** DeepSeek 官方 Thinking Mode 文档确认的 reasoning_effort 档位（非预设中文模板） */
-export const DEEPSEEK_OFFICIAL_LEVELS = ['low', 'high', 'max'] as const
+export const DEEPSEEK_OFFICIAL_LEVELS = [THINKING_OFFICIAL_DEFAULT, 'low', 'high', 'max'] as const
 
 const PROBE_KEY = 'chat-demo:thinking-probe-v4'
 const NONE: ThinkingProbe = { values: [], source: 'none' }
@@ -153,7 +156,8 @@ export const saveProbe = (origin: string, model: string, probe: ThinkingProbe) =
 export const levelList = (probe: ThinkingProbe): string[] => [THINKING_OFF, ...probe.values]
 
 /** 显示文字：关闭固定「关闭」，其余原样不动 */
-export const levelLabel = (value: string): string => (value === THINKING_OFF ? '关闭' : value)
+export const levelLabel = (value: string): string =>
+  value === THINKING_OFF ? '关闭' : value === THINKING_OFFICIAL_DEFAULT ? '官方默认' : value
 
 /** 关闭固定灰；其余按顺序在色环上取色，出现新档位自动分配到新颜色 */
 export const levelColor = (value: string, probe: ThinkingProbe): string => {
@@ -369,9 +373,13 @@ export const currentThinkingFields = (
   }
   const safe = probe.values.includes(value) ? value : THINKING_OFF
   if (probe.source === 'official') {
-    return safe === THINKING_OFF
-      ? { thinking: { type: 'disabled' } }
-      : { thinking: { type: 'enabled' }, reasoning_effort: safe }
+    if (safe === THINKING_OFF) {
+      return { thinking: { type: 'disabled' } }
+    }
+    if (safe === THINKING_OFFICIAL_DEFAULT) {
+      return { thinking: { type: 'enabled' } }
+    }
+    return { thinking: { type: 'enabled' }, reasoning_effort: safe }
   }
   return { reasoning_effort: safe === THINKING_OFF ? 'none' : safe }
 }
@@ -397,6 +405,9 @@ export const currentAnthropicThinkingFields = (
   const safe = probe.values.includes(value) ? value : THINKING_OFF
   if (safe === THINKING_OFF) {
     return { thinking: { type: 'disabled' } }
+  }
+  if (probe.source === 'official' && safe === THINKING_OFFICIAL_DEFAULT) {
+    return { thinking: { type: 'enabled' } }
   }
   return {
     thinking: { type: 'enabled' },
