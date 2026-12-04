@@ -1,8 +1,8 @@
 {
-  "version": "1.0.37",
-  "versionCode": 38,
-  "url": "https://github.com/xsqxyss-jpg/fakeseek/releases/download/v1.0.37/fakeseek-v1.0.37-final.apk",
-  "notes": "更新下载改多源，卡 0% 的问题应该好了\n主链走不通会自动换 GitHub Pages、jsDelivr，下载失败时能直接看到每个源报什么错\n深度思考闪一下就消失修掉了：上游只是过滤了一段，之前会被当成整轮拒绝把思考全清空\n思考过程现在留在原地，只丢被拦的正文\n顺手加了默认提示词约束，思考语言跟着回复走",
+  "version": "1.0.38",
+  "versionCode": 39,
+  "url": "https://github.com/xsqxyss-jpg/fakeseek/releases/download/v1.0.38/fakeseek-v1.0.38-final.apk",
+  "notes": "新增 DeepSeek 官方 API「官方默认」思考档位（不传 reasoning_effort，还原最早官方版）",
   "publishedAt": "2026-12-04",
   "repoUrl": "https://github.com/xsqxyss-jpg/fakeseek"
 }

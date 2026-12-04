@@ -16,7 +16,7 @@ import { showToast } from '../components/base/toastState.js'
 const VERSION_JSON_URL = 'https://xsqxyss-jpg.github.io/fakeseek/version.json'
 
 /** 本 App 编译期版本号（与 SettingsDialog 的 APP_VERSION 保持一致） */
-const APP_VERSION_CODE = 38
+const APP_VERSION_CODE = 39
 
 /** GitHub 仓库与 Pages 地址：备用下载源都从这里派生，不依赖额外服务器 */
 const REPO_SLUG = 'xsqxyss-jpg/fakeseek'
